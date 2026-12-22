@@ -1,0 +1,10 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+html, body, #root { min-height: 100%; }
+body { @apply bg-paper text-ink font-sans antialiased dark:bg-night dark:text-neutral-100; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+@layer components {
+  .pill { @apply flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-ink px-6 font-semibold text-white shadow-lift transition active:scale-[.98] disabled:opacity-45 dark:bg-neutral-100 dark:text-ink; }
+  .pill-acc { @apply bg-gradient-to-br from-[#14b39d] to-acc-deep text-white dark:text-white; }
+  .card { @apply rounded-3xl border border-black/10 bg-black/[.04] p-4 dark:border-white/10 dark:bg-panel; }
+  .input { @apply h-14 w-full rounded-2xl border border-white/20 bg-transparent px-4 text-lg outline-none focus:border-white focus-visible:ring-2 focus-visible:ring-acc-glow; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

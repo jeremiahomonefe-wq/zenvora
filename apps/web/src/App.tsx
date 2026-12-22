@@ -1,0 +1,66 @@
+import { useEffect, useState } from 'react';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { session } from './lib/api';
+import { Icon, Logo } from './components/Icon';
+import AuthFlow from './pages/Auth';
+import Home from './pages/Home';
+import Settings from './pages/Settings';
+import { History, Order } from './pages/Activity';
+import { Receive, SendCrypto, TopUp, Trade, Withdraw } from './pages/Money';
+import { Alerts, Notifications, Rewards, Statements, Support } from './pages/Engage';
+import Markets from './pages/Markets';
+import { get } from './lib/api';
+import { useQuery } from '@tanstack/react-query';
+
+const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000, refetchOnWindowFocus: false } } });
+const NAV = [['home', 'Home', 'home'], ['markets', 'Crypto', 'swap'], ['history', 'Activity', 'list'], ['rewards', 'Rewards', 'plus'], ['settings', 'Settings', 'gear']] as const;
+
+function Shell() {
+  const [view, setView] = useState('home');
+  const cli = useQueryClient();
+  useEffect(() => { // coming back from the payment page: show that order straight away
+    const ref = new URLSearchParams(location.search).get('deposit');
+    if (ref && /^[A-Za-z0-9-]{8,60}$/.test(ref)) { setView('order:' + ref); history.replaceState(null, '', '/'); }
+  }, []);
+  const go = (v: string) => { cli.invalidateQueries({ queryKey: ['wallet'] }); setView(v); window.scrollTo(0, 0); };
+  const base = view.split(':')[0];
+  const unread = useQuery({ queryKey: ['unread'], queryFn: () => get<{ unread: number }>('/api/notifications?limit=1'), refetchInterval: 30000 });
+  return (
+    <div className="min-h-screen md:flex">
+      <aside className="sticky top-0 hidden h-screen w-60 flex-none flex-col gap-1.5 border-r border-black/10 p-4 dark:border-white/10 md:flex">
+        <div className="mb-6 flex items-center gap-4 px-2 pt-2 text-xl font-bold"><Logo />Zenvora</div>
+        {NAV.map(([id, label, icon]) => <button key={id} onClick={() => go(id)} className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-left font-semibold ${base === id ? 'bg-black/5 shadow-[inset_3px_0_0_#0e8f7e] dark:bg-white/10' : 'text-neutral-500'}`}><Icon n={icon} />{label}</button>)}
+      </aside>
+      <main className="relative min-w-0 flex-1 px-4 pb-28 pt-5 md:px-10 md:pb-10 md:pt-8">
+        <button onClick={() => go('notifications')} aria-label={`Notifications${unread.data?.unread ? `, ${unread.data.unread} unread` : ''}`} className="absolute right-4 top-4 z-10 grid h-11 w-11 place-items-center rounded-full bg-black/5 dark:bg-white/10 md:right-10 md:top-7">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 0 0 4 0" /></svg>
+          {!!unread.data?.unread && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-xs font-bold text-white">{unread.data.unread > 9 ? '9+' : unread.data.unread}</span>}</button>
+        {view === 'home' && <Home go={go} />}
+        {view === 'topup' && <TopUp go={go} />}
+        {view === 'markets' && <Markets go={go} />}
+        {view.startsWith('trade:') && <Trade key={view} go={go} start={view.split(':')[1] === 'sell' ? 'sell' : 'buy'} asset={view.split(':')[2]} />}
+        {view === 'withdraw' && <Withdraw go={go} />}
+        {view.startsWith('receive:') && <Receive key={view} go={go} asset={view.split(':')[1]} />}
+        {view.startsWith('send:') && <SendCrypto key={view} go={go} asset={view.split(':')[1]} />}
+        {view === 'history' && <History go={go} />}
+        {view === 'settings' && <Settings go={go} />}
+        {base === 'order' && <Order reference={view.slice(6)} go={go} />}
+        {view === 'notifications' && <Notifications go={go} />}
+        {view === 'rewards' && <Rewards go={go} />}
+        {view === 'alerts' && <Alerts go={go} />}
+        {view === 'statements' && <Statements go={go} />}
+        {base === 'support' && <Support go={go} id={view.includes(':') ? view.slice(8) : undefined} />}
+      </main>
+      <nav className="fixed inset-x-0 bottom-0 z-10 flex justify-around border-t border-black/10 bg-paper/90 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur dark:border-white/10 dark:bg-night/90 md:hidden">
+        {NAV.map(([id, label, icon]) => <button key={id} onClick={() => go(id)} className={`flex w-20 flex-col items-center gap-1 py-1 text-xs font-semibold ${base === id ? 'text-acc' : 'text-neutral-500'}`}><Icon n={icon} />{label}</button>)}
+      </nav>
+    </div>
+  );
+}
+
+export default function App() {
+  const [state, setState] = useState<'loading' | 'out' | 'in'>('loading');
+  useEffect(() => { session.onChange((s) => setState(s ? 'in' : 'out')); session.restore(); }, []);
+  if (state === 'loading') return <div className="grid min-h-screen place-items-center bg-black text-white"><Logo className="h-16 w-16 animate-pulse" /></div>;
+  return <QueryClientProvider client={qc}>{state === 'in' ? <Shell /> : <AuthFlow />}</QueryClientProvider>;
+}

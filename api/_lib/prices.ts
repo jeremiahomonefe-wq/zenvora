@@ -1,0 +1,33 @@
+import { db } from './db';
+import { HttpError } from './http';
+import { parseUnits } from './money';
+import { notify } from './notify';
+import { bn } from './trading';
+
+// Price of 1 unit of the asset in kobo, from a real Bitnob quote. Cached for 60 seconds to protect the API.
+export async function getPrice(asset = 'USDT') {
+  const sql = db();
+  const [c] = await sql`select price_kobo::text as p, fetched_at from price_cache where asset = ${asset}`;
+  if (c && Date.now() - new Date(c.fetched_at).getTime() < 60_000) return { asset, priceKobo: c.p as string, fetchedAt: c.fetched_at as string, stale: false };
+  try {
+    const q = await bn().createQuote({ base: asset, quote: 'NGN', side: 'sell', quantity: '1' });
+    if (q.receiveCurrency !== 'NGN') throw new Error('bad_currency');
+    const kobo = parseUnits(q.receiveQuantity, 2);
+    if (kobo <= 0n) throw new Error('bad_price');
+    await sql`insert into price_cache (asset, price_kobo, fetched_at) values (${asset}, ${kobo.toString()}, now()) on conflict (asset) do update set price_kobo = excluded.price_kobo, fetched_at = now()`;
+    await evaluateAlerts(asset, kobo);
+    return { asset, priceKobo: kobo.toString(), fetchedAt: new Date().toISOString(), stale: false };
+  } catch {
+    if (c) return { asset, priceKobo: c.p as string, fetchedAt: c.fetched_at as string, stale: true };
+    throw new HttpError(503, 'price_unavailable', 'Prices are unavailable right now.');
+  }
+}
+
+// Whoever flips an alert from active to triggered is the only one who notifies, so nobody is alerted twice.
+export async function evaluateAlerts(asset: string, price: bigint) {
+  const hit = await db()`update price_alerts set status = 'triggered', triggered_at = now(), triggered_kobo = ${price.toString()}
+    where asset = ${asset} and status = 'active' and ((direction = 'above' and target_kobo <= ${price.toString()}) or (direction = 'below' and target_kobo >= ${price.toString()}))
+    returning user_id, direction, target_kobo::text as target`;
+  for (const h of hit) await notify(h.user_id, 'price_alert', { asset, direction: h.direction, target: h.target, price: price.toString() });
+  return hit.length;
+}

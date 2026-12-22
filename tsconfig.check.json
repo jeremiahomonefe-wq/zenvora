@@ -1,0 +1,3 @@
+{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "strict": true, "noImplicitAny": false, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true,
+    "jsx": "react-jsx", "lib": ["ES2022", "DOM", "DOM.Iterable"], "typeRoots": ["/opt/npm-tools/node_modules/@types"], "types": ["node"] },
+  "include": ["api", "apps/web/src", "tests", "types"] }

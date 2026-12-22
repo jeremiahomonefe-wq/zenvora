@@ -50,7 +50,7 @@
       ]
     }
   ],
-  "buildCommand": "npm --prefix apps/web install && npm --prefix apps/web run build",
-  "outputDirectory": "apps/web/dist",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "installCommand": "npm install"
 }

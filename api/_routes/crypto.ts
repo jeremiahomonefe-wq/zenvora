@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { db } from '../_lib/db';
-import { HttpError, parse, type Route } from '../_lib/http';
-import { limit } from '../_lib/ratelimit';
-import { assertPin } from '../_lib/pin';
-import { checkOtp } from '../_lib/otp';
-import { createCryptoWithdrawal, getDepositAddress, networksFor } from '../_lib/crypto';
-import { CATALOG, CHAINS, validAddress } from '../_lib/chains';
+import { db } from '../_lib/db.js';
+import { HttpError, parse, type Route } from '../_lib/http.js';
+import { limit } from '../_lib/ratelimit.js';
+import { assertPin } from '../_lib/pin.js';
+import { checkOtp } from '../_lib/otp.js';
+import { createCryptoWithdrawal, getDepositAddress, networksFor } from '../_lib/crypto.js';
+import { CATALOG, CHAINS, validAddress } from '../_lib/chains.js';
 
 const pin = z.string().regex(/^\d{4,6}$/);
 const qsv = (c: any, k: string) => new URL(c.req.url!, 'http://x').searchParams.get(k) ?? undefined;

@@ -1,7 +1,7 @@
-import { db } from './db';
-import { describe } from './notify-text';
-import { alertMail, sendMail } from './mail';
-import { log } from './log';
+import { db } from './db.js';
+import { describe } from './notify-text.js';
+import { alertMail, sendMail } from './mail.js';
+import { log } from './log.js';
 
 // Notifications are created by trusted backend events only (database trigger for transactions, this helper for the rest).
 export async function notify(userId: string, kind: 'security' | 'support' | 'reward' | 'price_alert' | 'system', data: Record<string, unknown>, opts: { email?: boolean } = {}) {

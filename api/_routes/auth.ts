@@ -1,14 +1,14 @@
 import { z } from 'zod';
-import { db } from '../_lib/db';
-import { env } from '../_lib/env';
-import { HttpError, cookie, parse, type Ctx, type Route } from '../_lib/http';
-import { limit } from '../_lib/ratelimit';
-import { alertMail, sendMail } from '../_lib/mail';
-import { issueOtp, checkOtp } from '../_lib/otp';
-import { notify } from '../_lib/notify';
-import { burnPasswordTime, hashPassword, verifyPassword } from '../_lib/secrets';
-import { ACCESS_TTL, createSession, revokeAllSessions, revokeSession, rotateRefresh } from '../_lib/session';
-import { log } from '../_lib/log';
+import { db } from '../_lib/db.js';
+import { env } from '../_lib/env.js';
+import { HttpError, cookie, parse, type Ctx, type Route } from '../_lib/http.js';
+import { limit } from '../_lib/ratelimit.js';
+import { alertMail, sendMail } from '../_lib/mail.js';
+import { issueOtp, checkOtp } from '../_lib/otp.js';
+import { notify } from '../_lib/notify.js';
+import { burnPasswordTime, hashPassword, verifyPassword } from '../_lib/secrets.js';
+import { ACCESS_TTL, createSession, revokeAllSessions, revokeSession, rotateRefresh } from '../_lib/session.js';
+import { log } from '../_lib/log.js';
 
 const email = z.string().trim().toLowerCase().email().max(254);
 const password = z.string().min(10).max(128);

@@ -1,13 +1,13 @@
 // Second (and last, for now) serverless function: Bitnob signs the RAW body, so this one reads the raw stream.
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createHash } from 'node:crypto';
-import { db } from './_lib/db';
-import { env } from './_lib/env';
-import { log } from './_lib/log';
-import { verifyBitnobWebhook } from './_lib/bitnob';
-import { syncTransaction, type Tx } from './_lib/payments';
-import { creditDeposit } from './_lib/crypto';
-import { flushOutbox } from './_lib/notify';
+import { db } from './_lib/db.js';
+import { env } from './_lib/env.js';
+import { log } from './_lib/log.js';
+import { verifyBitnobWebhook } from './_lib/bitnob.js';
+import { syncTransaction, type Tx } from './_lib/payments.js';
+import { creditDeposit } from './_lib/crypto.js';
+import { flushOutbox } from './_lib/notify.js';
 
 export const config = { api: { bodyParser: false } };
 const readRaw = async (req: VercelRequest) => { const parts: Buffer[] = []; for await (const c of req) parts.push(c as Buffer); return Buffer.concat(parts).toString('utf8'); };

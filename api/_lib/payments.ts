@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { db } from './db';
-import { env } from './env';
-import { HttpError } from './http';
-import { log } from './log';
-import { korapay, type ProviderStatus } from './korapay';
-import { parseKobo, toMajor } from './money';
-import { decryptField } from './secrets';
-import { syncTrade } from './trading';
-import { syncCryptoWithdrawal } from './crypto';
+import { db } from './db.js';
+import { env } from './env.js';
+import { HttpError } from './http.js';
+import { log } from './log.js';
+import { korapay, type ProviderStatus } from './korapay.js';
+import { parseKobo, toMajor } from './money.js';
+import { decryptField } from './secrets.js';
+import { syncTrade } from './trading.js';
+import { syncCryptoWithdrawal } from './crypto.js';
 
 export const kora = () => korapay({ secret: env.KORAPAY_SECRET_KEY });
 export type Tx = { id: string; reference: string; type: string; status: string; amount: string; created_at: string };

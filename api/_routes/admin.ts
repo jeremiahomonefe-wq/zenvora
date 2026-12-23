@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { db } from '../_lib/db';
-import { HttpError, parse, type Route } from '../_lib/http';
-import { limit } from '../_lib/ratelimit';
-import { checkOtp, issueOtp } from '../_lib/otp';
-import { burnPasswordTime, verifyPassword } from '../_lib/secrets';
-import { ADMIN_TTL, createAdminSession } from '../_lib/admin';
-import { SETTINGS, validateSetting } from '../_lib/settings';
+import { db } from '../_lib/db.js';
+import { HttpError, parse, type Route } from '../_lib/http.js';
+import { limit } from '../_lib/ratelimit.js';
+import { checkOtp, issueOtp } from '../_lib/otp.js';
+import { burnPasswordTime, verifyPassword } from '../_lib/secrets.js';
+import { ADMIN_TTL, createAdminSession } from '../_lib/admin.js';
+import { SETTINGS, validateSetting } from '../_lib/settings.js';
 
 const email = z.string().trim().toLowerCase().email().max(254);
 const ALL = ['super_admin', 'operations', 'finance', 'compliance', 'support', 'auditor'];

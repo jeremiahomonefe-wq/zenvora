@@ -1,14 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { db } from './db';
-import { env } from './env';
-import { HttpError } from './http';
-import { bitnob, type WithdrawOutcome } from './bitnob';
-import type { Tx } from './payments';
+import { db } from './db.js';
+import { env } from './env.js';
+import { HttpError } from './http.js';
+import { bitnob, type WithdrawOutcome } from './bitnob.js';
+import type { Tx } from './payments.js';
 
 export const bn = () => bitnob({ clientId: env.BITNOB_CLIENT_ID, secret: env.BITNOB_CLIENT_SECRET });
 
-export { CHAINS, validAddress } from './chains';
-import { CATALOG, CHAINS, parseChains } from './chains';
+export { CHAINS, validAddress } from './chains.js';
+import { CATALOG, CHAINS, parseChains } from './chains.js';
 
 // Networks offered for a coin: Bitnob's live list when it answers (only networks we can validate addresses for), otherwise a safe default.
 let live: { at: number; map: Record<string, string[]> } | undefined;

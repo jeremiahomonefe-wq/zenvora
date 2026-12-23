@@ -1,13 +1,13 @@
-import { db } from '../_lib/db';
-import { env } from '../_lib/env';
-import { HttpError, type Route } from '../_lib/http';
-import { handshake } from '../_lib/channel';
-import { safeEq } from '../_lib/secrets';
-import { reconcileOpen } from '../_lib/payments';
-import { flushOutbox } from '../_lib/notify';
-import { processAllReferrals } from '../_lib/rewards';
-import { runReconciliation } from '../_lib/recon';
-import { getPrice } from '../_lib/prices';
+import { db } from '../_lib/db.js';
+import { env } from '../_lib/env.js';
+import { HttpError, type Route } from '../_lib/http.js';
+import { handshake } from '../_lib/channel.js';
+import { safeEq } from '../_lib/secrets.js';
+import { reconcileOpen } from '../_lib/payments.js';
+import { flushOutbox } from '../_lib/notify.js';
+import { processAllReferrals } from '../_lib/rewards.js';
+import { runReconciliation } from '../_lib/recon.js';
+import { getPrice } from '../_lib/prices.js';
 
 export const systemRoutes: Route[] = [
   { method: 'POST', path: '/api/channel/handshake', async handle(c) { return handshake(c.body); } },

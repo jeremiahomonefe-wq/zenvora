@@ -1,8 +1,8 @@
-import { db } from './db';
-import { HttpError } from './http';
-import { limit } from './ratelimit';
-import { otpMail, sendMail } from './mail';
-import { newOtp, otpHash, safeEq } from './secrets';
+import { db } from './db.js';
+import { HttpError } from './http.js';
+import { limit } from './ratelimit.js';
+import { otpMail, sendMail } from './mail.js';
+import { newOtp, otpHash, safeEq } from './secrets.js';
 
 const WHY = { register: 'Use this code to verify your email.', password_reset: 'Use this code to reset your password.', withdrawal: 'Use this code to confirm your withdrawal.', admin_login: 'Use this code to finish signing in to the Zenvora admin.', admin_action: 'Use this code to confirm a change to Zenvora settings.' } as const;
 export type OtpPurpose = keyof typeof WHY;

@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { db } from '../_lib/db';
-import { parse, HttpError, type Route } from '../_lib/http';
-import { limit } from '../_lib/ratelimit';
-import { createTradeQuote, executeTrade } from '../_lib/trading';
-import { CATALOG } from '../_lib/chains';
+import { db } from '../_lib/db.js';
+import { parse, HttpError, type Route } from '../_lib/http.js';
+import { limit } from '../_lib/ratelimit.js';
+import { createTradeQuote, executeTrade } from '../_lib/trading.js';
+import { CATALOG } from '../_lib/chains.js';
 
 export const tradeRoutes: Route[] = [
   // The "all coins" list the app shows. Only coins an admin switched on appear; capabilities come from the catalogue.

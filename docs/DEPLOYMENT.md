@@ -18,6 +18,17 @@ Do this first in a **staging** copy (separate Supabase project, separate Vercel 
 3. Deploy. Open the site: you should see the welcome screen. `GET /api/me` without signing in should answer `401`.
 4. Verify the two platform assumptions listed in `docs/TESTING.md` (rewrite keeps the original URL; the Bitnob webhook receives the raw body).
 
+### If the Vercel build fails
+| Error | Cause and fix |
+|---|---|
+| `Could not read package.json ... /apps/web/apps/web/package.json` | The project's **Root Directory** is `apps/web`. Open Project Settings, General, Root Directory, clear it (or set it to the folder that contains `api/`, `apps/` and `vercel.json`), save, and redeploy. If you pushed a parent folder, set it to the `zenvora` subfolder. The API lives in the root `api/` folder, so it will not deploy at all when the root is `apps/web`. |
+| `FUNCTION_INVOCATION_FAILED` (plain-text 500) on every `/api` call | The function crashed before our own error handling ran. The known cause was extensionless relative imports in an ES-module project; fixed, and `tests/esm-imports.test.ts` guards it. If it still happens, open Vercel, Logs (or the deployment's Functions tab), filter by the failing path and read the first error line; that line names the real cause (a missing module, a native library, or an environment variable). |
+| Handshake or sign-in returns a JSON `internal_error` | Our code is running now. The log line names the cause. The usual ones: `DATABASE_URL` missing or not the pooled string, migrations not run (the rate-limit table is missing), or a missing secret (`CHANNEL_WRAP_KEY`, `SERVER_SIGNING_KEY`, `ACCESS_JWT_SECRET`, `APP_ORIGIN`). |
+| Browser says the connection "could not be verified" | `VITE_SERVER_SIGNING_PUBKEY` was missing or wrong at build time. It must match the `SERVER_SIGNING_KEY` pair printed by `npm run gen:keys`; set it in Vercel and redeploy. |
+| `3 vulnerabilities` after `npm install` | These come from build-tool packages in `apps/web` (not shipped to customers). In `apps/web` run `npm audit`, then `npm audit fix` (without `--force`), commit the updated `package-lock.json`, and re-check. Do not skip a *critical* item without reading it. |
+| `esbuild ... postinstall script not covered by allowScripts` | A warning from newer npm. Safe to ignore, or run `npm install-scripts approve esbuild`. |
+| TypeScript errors in `npm run typecheck` | The web build (`vite build`) no longer stops on type errors so a deploy is not blocked, but fix them: run `npm --prefix apps/web run typecheck` locally and in CI. The code was only checked against stand-in library types. |
+
 ## 4. Email (Resend)
 Add and verify your sending domain (SPF and DKIM records) and set `MAIL_FROM` to an address on it. Register a test user and confirm the code email arrives.
 

@@ -1,5 +1,5 @@
-import { db } from './db';
-import { log } from './log';
+import { db } from './db.js';
+import { log } from './log.js';
 
 // Referral rewards stay OFF unless REFERRAL_BONUS_KOBO is set to a positive whole number of kobo.
 export const referralBonus = (): bigint | null => { const v = process.env.REFERRAL_BONUS_KOBO; return v && /^[1-9]\d{0,12}$/.test(v) ? BigInt(v) : null; };

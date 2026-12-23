@@ -32,16 +32,30 @@ scripts/gen-keys.mjs    generates every secret for .env
 1. `npm install`, then `npm run gen:keys` and put the output in Vercel env vars (see `.env.example`).
 2. Run the two migrations in order against Supabase (SQL editor or `supabase db push`).
 3. Use the **pooled** connection string (port 6543) for `DATABASE_URL`.
-4. Webhooks: Korapay -> `https://YOUR-DOMAIN/api/webhooks/korapay`; Bitnob -> `https://YOUR-DOMAIN/api/webhooks/bitnob`. Run all eight migrations, then the four scripts in `supabase/tests/` (`financial_integrity.sql`, `trading_integrity.sql`, `crypto_integrity.sql`, `operations_integrity.sql`).
+4. Webhooks: Korapay -> `https://YOUR-DOMAIN/api/webhooks/korapay`; Bitnob -> `https://YOUR-DOMAIN/api/webhooks/bitnob`. Run all nine migrations, then the four scripts in `supabase/tests/` (`financial_integrity.sql`, `trading_integrity.sql`, `crypto_integrity.sql`, `operations_integrity.sql`).
 4b. Put `VITE_SERVER_SIGNING_PUBKEY` in the web build. The client refuses any server that does not sign the handshake with the matching key.
 5. `npm test` (channel tests), then `npm --prefix apps/web install && npm --prefix apps/web run dev` with `vercel dev` running for the API (port 3000). Set `APP_ORIGIN=http://localhost:5173` locally, because refresh and logout check the Origin header.
 
 ## Provider findings (docs reviewed Dec 2026)
-- **Vercel Hobby**: 12 functions per deployment, cron at npm --prefix apps/web run devmost once a day, and the plan is for non-commercial use only. Accepted by the owner; moving to Pro later needs no code change.
+- **Vercel Hobby**: 12 functions per deployment, cron at most once a day, and the plan is for non-commercial use only. Accepted by the owner; moving to Pro later needs no code change.
 - **Bitnob**: trading API supports **USDT <-> BTC only** (quote, execute, `trade.completed` / `trade.failed` webhooks). Stablecoin deposits and withdrawals work on many chains. ETH and SOL trading are NOT supported, so those assets stay disabled. **No NGN to crypto purchase route was found.** An NGN-collected buy needs a decision (see Open items).
 - **Korapay**: payouts, account resolve, payout status query, HMAC-SHA256 webhook signature. Matches the withdrawal design.
 - **Dojah**: BVN validate (name + DOB match), selfie-BVN, BVN-from-NUBAN.
 - With one daily cron, the 5-minute payout sweep is replaced by: status check when the user opens a pending item, webhook retries, and a daily reconciliation. Unknown payouts can wait up to a day for a sweep, so Phase 3 adds an on-read verification step.
+
+## Coin coverage: what "all coins" means here
+Customers see **every coin an admin has switched on** (Admin, Assets tab), on one **Crypto** screen with Buy, Sell, Receive and Send per coin. The app, API, statements, alerts and rewards are driven by that list, so adding a coin is a data change, not a rewrite.
+
+What Bitnob's trading and transfer service (the one this app uses) can actually run today:
+| Coin | Buy / sell for Naira | Receive | Send | Notes |
+|---|---|---|---|---|
+| USDT | yes | yes | yes | Tron, Ethereum, BNB Smart Chain, Polygon, Solana by default; the live list from Bitnob adds Arbitrum, Base, Optimism, Avalanche when it reports them |
+| USDC | yes | yes | yes | Same network logic; not on Tron |
+| BTC | yes | not yet | not yet | Bitcoin deposit addresses and withdrawals need confirming in Bitnob's sandbox first |
+
+**Not available through this service:** Ethereum (ETH), Solana (SOL), BNB, TRX, and thousands of other tokens. Researched in detail in `docs/MULTI_COIN_ROUTING.md`: Bitnob's trading API only converts USDT, USDC, Bitcoin and Naira, so ETH or TRX to USDT needs a second provider; the planned design (customer sees ETH to Naira, backend runs ETH to USDT to Naira) is written up there but not built. Bitnob has a second product (its wallet-infrastructure API) that lists many more assets and chains, but it uses different authentication and wallet rules, it cannot sell those coins for Naira, and it needs separate account access. Supporting those coins would mean (1) integrating that API for receive, hold and send, and (2) adding a separate liquidity partner to convert them to and from Naira. Tell me if you want that planned; I would not guess at it.
+
+All coins start **switched off**. Switch each one on only after its Bitnob sandbox checks pass (the trading pair for Naira, quote and order, deposit address, minimum withdrawal) and your Bitnob balance is funded. Switching a coin off hides it from customers, keeps their balances safe, and stops crediting deposits of it.
 
 ## Operations features (migration 0006)
 - **Notifications + emails**: a database trigger creates exactly one in-app notification and one queued email whenever a transaction completes, fails, expires or goes under review, whichever code path caused it. Security events (new sign-in, PIN and password changes, identity verified, account status), support replies, rewards and price alerts use the same system. Emails go out from an outbox after requests, webhooks and the daily cron, with retries and a customer on/off switch for transaction emails (security emails are always sent). **On the free plan an email can wait until the next request or the daily cron.** Pointing a free external scheduler at `GET /api/cron/prices` (with `Authorization: Bearer $CRON_SECRET`) every 5 minutes fixes this and makes price alerts timely.
@@ -135,6 +149,9 @@ scripts/gen-keys.mjs    generates every secret for .env
 | Account closure request (customer) and approval (admin): closes account, keeps ledger/transactions/KYC records, refuses with balance or open transactions | IMPLEMENTED | Migration 0008; `supabase/tests/closure_integrity.sql`; never run |
 | Documentation set (architecture, security, deployment, admin guide, testing, launch checklist, generated API and environment references) | DONE | In `docs/` |
 | Terms of Use and Privacy Policy pages | NOT STARTED | Need legal wording first |
+| Multi-coin catalogue: USDT, USDC, BTC (trade), per-coin networks, Crypto screen, admin Assets switch (migration 0009, `supabase/tests/assets_integrity.sql`) | IMPLEMENTED | Never run; USDC and BTC pairs and BTC transfers need Bitnob sandbox confirmation |
+| Coins beyond USDT/USDC/BTC (ETH, SOL, BNB, TRX, other tokens) via two-leg route (token to USDT to Naira) | BLOCKED | Needs a token-to-USDT provider you choose; research and design in `docs/MULTI_COIN_ROUTING.md` |
+| In-app swaps between USDT, USDC and BTC (Bitnob pairs exist) | NOT STARTED | Small build; crypto-to-crypto orders need a look-up-first retry rule |
 | Attachments, Unicode PDF font, level-based limits, liveness check, push notifications, BTC, error reporting | NOT STARTED | |
 | Typecheck of our own code against stand-in library types (0 errors); SQL/code cross-check of every table, column and function name | DONE | Real `npm run typecheck` and the web build are still yours to run: stand-ins cannot catch misuse of the libraries themselves |
 | Typecheck | Packages could not be installed in the build environment |

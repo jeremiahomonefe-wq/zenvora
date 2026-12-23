@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { db } from './db';
-import { env } from './env';
-import { HttpError } from './http';
-import { bitnob, type OrderOutcome } from './bitnob';
-import { DECIMALS, formatUnits, parseUnits } from './money';
-import type { Tx } from './payments';
-import { CATALOG } from './chains';
+import { db } from './db.js';
+import { env } from './env.js';
+import { HttpError } from './http.js';
+import { bitnob, type OrderOutcome } from './bitnob.js';
+import { DECIMALS, formatUnits, parseUnits } from './money.js';
+import type { Tx } from './payments.js';
+import { CATALOG } from './chains.js';
 
 export const bn = () => bitnob({ clientId: env.BITNOB_CLIENT_ID, secret: env.BITNOB_CLIENT_SECRET });
 // Bitnob's NGN pairs are quoted with side "sell" on the currency being SPENT.

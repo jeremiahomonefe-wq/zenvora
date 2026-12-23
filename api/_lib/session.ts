@@ -1,8 +1,8 @@
-import { db } from './db';
-import { HttpError, type Ctx } from './http';
-import { randomToken, safeEq, sha256 } from './secrets';
+import { db } from './db.js';
+import { HttpError, type Ctx } from './http.js';
+import { randomToken, safeEq, sha256 } from './secrets.js';
 import { SignJWT, jwtVerify } from 'jose';
-import { env } from './env';
+import { env } from './env.js';
 
 const key = () => new TextEncoder().encode(env.ACCESS_JWT_SECRET);
 export const ACCESS_TTL = 600; // seconds

@@ -1,16 +1,16 @@
 import { z } from 'zod';
-import { db } from '../_lib/db';
-import { env } from '../_lib/env';
-import { HttpError, parse, type Route } from '../_lib/http';
-import { limit } from '../_lib/ratelimit';
-import { assertPin } from '../_lib/pin';
-import { checkOtp, issueOtp } from '../_lib/otp';
-import { decryptField, encryptField, hmac } from '../_lib/secrets';
-import { namesMatch } from '../_lib/names';
-import { verifyKorapayWebhook } from '../_lib/korapay';
-import { createDeposit, createWithdrawal, kora, syncTransaction, type Tx } from '../_lib/payments';
-import { log } from '../_lib/log';
-import { flushOutbox } from '../_lib/notify';
+import { db } from '../_lib/db.js';
+import { env } from '../_lib/env.js';
+import { HttpError, parse, type Route } from '../_lib/http.js';
+import { limit } from '../_lib/ratelimit.js';
+import { assertPin } from '../_lib/pin.js';
+import { checkOtp, issueOtp } from '../_lib/otp.js';
+import { decryptField, encryptField, hmac } from '../_lib/secrets.js';
+import { namesMatch } from '../_lib/names.js';
+import { verifyKorapayWebhook } from '../_lib/korapay.js';
+import { createDeposit, createWithdrawal, kora, syncTransaction, type Tx } from '../_lib/payments.js';
+import { log } from '../_lib/log.js';
+import { flushOutbox } from '../_lib/notify.js';
 
 const kobo = z.string().regex(/^[1-9]\d{0,12}$/);
 const idemKey = z.string().min(16).max(64);

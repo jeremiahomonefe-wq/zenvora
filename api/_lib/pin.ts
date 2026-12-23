@@ -1,6 +1,6 @@
-import { db } from './db';
-import { HttpError } from './http';
-import { verifyPin } from './secrets';
+import { db } from './db.js';
+import { HttpError } from './http.js';
+import { verifyPin } from './secrets.js';
 
 // Call before any PIN-gated action (withdrawals, payout-account changes). Locks after the configured failures.
 export async function assertPin(userId: string, pin: string) {

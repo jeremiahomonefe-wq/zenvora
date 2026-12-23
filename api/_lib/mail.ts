@@ -1,5 +1,5 @@
-import { env } from './env';
-import { log } from './log';
+import { env } from './env.js';
+import { log } from './log.js';
 export async function sendMail(to: string, subject: string, html: string) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',

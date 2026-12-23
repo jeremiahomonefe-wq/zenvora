@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { db } from '../_lib/db';
-import { env } from '../_lib/env';
-import { HttpError, parse, type Route } from '../_lib/http';
-import { limit } from '../_lib/ratelimit';
-import { dojah } from '../_lib/dojah';
-import { bvnIndex, encryptField } from '../_lib/secrets';
-import { log } from '../_lib/log';
-import { notify } from '../_lib/notify';
-import { processReferral } from '../_lib/rewards';
+import { db } from '../_lib/db.js';
+import { env } from '../_lib/env.js';
+import { HttpError, parse, type Route } from '../_lib/http.js';
+import { limit } from '../_lib/ratelimit.js';
+import { dojah } from '../_lib/dojah.js';
+import { bvnIndex, encryptField } from '../_lib/secrets.js';
+import { log } from '../_lib/log.js';
+import { notify } from '../_lib/notify.js';
+import { processReferral } from '../_lib/rewards.js';
 
 export const kycRoutes: Route[] = [
   { method: 'GET', path: '/api/kyc', auth: true, async handle(c) {

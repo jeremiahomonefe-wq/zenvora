@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { db } from './db';
-import { env } from './env';
-import { HttpError, parse } from './http';
-import { aadFor, aeadOpen, aeadSeal, serverHandshake, unwrapKey, wrapKey } from './channel-crypto';
+import { db } from './db.js';
+import { env } from './env.js';
+import { HttpError, parse } from './http.js';
+import { aadFor, aeadOpen, aeadSeal, serverHandshake, unwrapKey, wrapKey } from './channel-crypto.js';
 
 const CHANNEL_TTL_MS = 30 * 60_000, MAX_SKEW_MS = 60_000;
 

@@ -1,8 +1,8 @@
-import { db } from './db';
-import { HttpError } from './http';
-import { parseUnits } from './money';
-import { notify } from './notify';
-import { bn } from './trading';
+import { db } from './db.js';
+import { HttpError } from './http.js';
+import { parseUnits } from './money.js';
+import { notify } from './notify.js';
+import { bn } from './trading.js';
 
 // Price of 1 unit of the asset in kobo, from a real Bitnob quote. Cached for 60 seconds to protect the API.
 export async function getPrice(asset = 'USDT') {

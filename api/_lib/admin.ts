@@ -1,7 +1,7 @@
 import { SignJWT, jwtVerify } from 'jose';
-import { db } from './db';
-import { env } from './env';
-import { HttpError, type Ctx } from './http';
+import { db } from './db.js';
+import { env } from './env.js';
+import { HttpError, type Ctx } from './http.js';
 
 const key = () => new TextEncoder().encode(env.ADMIN_JWT_SECRET);   // a different secret from customer tokens
 export const ADMIN_TTL = 1800;                                      // 30 minutes, no refresh: sign in again

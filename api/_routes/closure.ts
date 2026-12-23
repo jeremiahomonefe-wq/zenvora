@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { db } from '../_lib/db';
-import { HttpError, parse, type Route } from '../_lib/http';
-import { limit } from '../_lib/ratelimit';
-import { checkOtp } from '../_lib/otp';
-import { notify } from '../_lib/notify';
-import { verifyPassword } from '../_lib/secrets';
+import { db } from '../_lib/db.js';
+import { HttpError, parse, type Route } from '../_lib/http.js';
+import { limit } from '../_lib/ratelimit.js';
+import { checkOtp } from '../_lib/otp.js';
+import { notify } from '../_lib/notify.js';
+import { verifyPassword } from '../_lib/secrets.js';
 
 const blockers = async (userId: string) => {
   const sql = db(), out: string[] = [];

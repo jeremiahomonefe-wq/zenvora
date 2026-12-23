@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { db } from '../_lib/db';
-import { HttpError, parse, type Route } from '../_lib/http';
-import { limit } from '../_lib/ratelimit';
-import { alertMail, sendMail } from '../_lib/mail';
-import { hashPin, verifyPassword } from '../_lib/secrets';
-import { assertPin } from '../_lib/pin';
-import { notify } from '../_lib/notify';
+import { db } from '../_lib/db.js';
+import { HttpError, parse, type Route } from '../_lib/http.js';
+import { limit } from '../_lib/ratelimit.js';
+import { alertMail, sendMail } from '../_lib/mail.js';
+import { hashPin, verifyPassword } from '../_lib/secrets.js';
+import { assertPin } from '../_lib/pin.js';
+import { notify } from '../_lib/notify.js';
 
 export const accountRoutes: Route[] = [
   { method: 'GET', path: '/api/me', auth: true, async handle(c) {

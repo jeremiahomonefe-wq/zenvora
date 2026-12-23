@@ -1,6 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import argon2 from 'argon2';
-import { env } from './env';
+import { env } from './env.js';
 
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 export const hmac = (k: string, s: string) => createHmac('sha256', k).update(s).digest('hex');
@@ -27,11 +26,14 @@ export function decryptField(s: string, ctx: string) {
 export const bvnIndex = (bvn: string) => hmac(env.BVN_INDEX_KEY, bvn); // lets us detect duplicate BVNs without decrypting
 
 // Passwords and PINs: Argon2id (OWASP minimum parameters). PINs also get a server-side pepper because they are low entropy.
-const base = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;
-export const hashPassword = (p: string) => argon2.hash(p, base);
-export const verifyPassword = (h: string, p: string) => argon2.verify(h, p).catch(() => false);
-export const hashPin = (p: string) => argon2.hash(p, { ...base, secret: env.PIN_PEPPER });
-export const verifyPin = (h: string, p: string) => argon2.verify(h, p, { secret: env.PIN_PEPPER }).catch(() => false);
+// The native library is loaded on first use, so a problem loading it can only affect routes that hash or check secrets.
+let argonMod: Promise<any> | undefined;
+const argon = () => (argonMod ??= import('argon2').then((m: any) => m.default ?? m));
+const base = { type: 2 /* argon2id */, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;
+export const hashPassword = async (p: string): Promise<string> => (await argon()).hash(p, base);
+export const verifyPassword = async (h: string, p: string): Promise<boolean> => { const a = await argon(); try { return await a.verify(h, p); } catch { return false; } };
+export const hashPin = async (p: string): Promise<string> => (await argon()).hash(p, { ...base, secret: env.PIN_PEPPER });
+export const verifyPin = async (h: string, p: string): Promise<boolean> => { const a = await argon(); try { return await a.verify(h, p, { secret: env.PIN_PEPPER }); } catch { return false; } };
 let dummy: Promise<string> | undefined;
 export const burnPasswordTime = async (p: string) => { const d = (dummy ??= hashPassword('zenvora-dummy')); await verifyPassword(await d, p); }; // equalises timing for unknown emails
 

@@ -1,4 +1,4 @@
-import { db } from './db';
+import { db } from './db.js';
 
 const cap = <T,>(a: T[]) => a.slice(0, 100);
 // Net movement of each provider's money according to OUR ledger (clearing accounts, grouped by the journal's provider).

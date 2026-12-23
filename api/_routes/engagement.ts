@@ -1,14 +1,14 @@
 import { z } from 'zod';
-import { db } from '../_lib/db';
-import { HttpError, RAW, parse, type Route } from '../_lib/http';
-import { limit } from '../_lib/ratelimit';
-import { describe } from '../_lib/notify-text';
-import { flushOutbox } from '../_lib/notify';
-import { buildStatement } from '../_lib/statements';
-import { toCsv, toPdf } from '../_lib/statement-format';
-import { ensureReferralCode, processAllReferrals, referralBonus } from '../_lib/rewards';
-import { getPrice } from '../_lib/prices';
-import { CATALOG } from '../_lib/chains';
+import { db } from '../_lib/db.js';
+import { HttpError, RAW, parse, type Route } from '../_lib/http.js';
+import { limit } from '../_lib/ratelimit.js';
+import { describe } from '../_lib/notify-text.js';
+import { flushOutbox } from '../_lib/notify.js';
+import { buildStatement } from '../_lib/statements.js';
+import { toCsv, toPdf } from '../_lib/statement-format.js';
+import { ensureReferralCode, processAllReferrals, referralBonus } from '../_lib/rewards.js';
+import { getPrice } from '../_lib/prices.js';
+import { CATALOG } from '../_lib/chains.js';
 
 const mask = (e: string) => { const [a, d] = e.split('@'); return `${a.slice(0, 2)}${'*'.repeat(Math.max(2, a.length - 2))}@${d}`; };
 

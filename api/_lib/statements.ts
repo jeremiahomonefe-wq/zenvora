@@ -1,7 +1,7 @@
-import { db } from './db';
-import { HttpError } from './http';
-import { DECIMALS } from './money';
-import { verifyStatement, type Stmt, type StmtRow } from './statement-format';
+import { db } from './db.js';
+import { HttpError } from './http.js';
+import { DECIMALS } from './money.js';
+import { verifyStatement, type Stmt, type StmtRow } from './statement-format.js';
 
 const DESC: Record<string, string> = { deposit: 'Top up', withdrawal_reserve: 'Withdrawal (funds held)', withdrawal_release: 'Withdrawal returned', trade_reserve: 'Trade (funds held)', trade_release: 'Trade returned',
   trade_settle: 'Trade proceeds', crypto_deposit: 'Crypto received', referral_reward: 'Referral reward', adjustment: 'Account adjustment', reversal: 'Reversal' };

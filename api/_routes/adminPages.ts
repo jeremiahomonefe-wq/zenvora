@@ -77,14 +77,16 @@ const PAGES: Record<string, (p: Q) => Promise<Page>> = {
       (select count(*)::int from transactions where created_at > now() - interval '24 hours') as tx24, (select count(*)::int from transactions where status in ('REQUIRES_REVIEW','UNKNOWN')) as review,
       (select count(*)::int from support_conversations where status in ('open','pending')) as support, (select count(*)::int from webhook_events where status = 'failed') as hooks`;
     const signups = await sql`select to_char(d, 'DD Mon') as k, (select count(*) from users where (created_at at time zone 'Africa/Lagos')::date = d::date)::int as v from generate_series((now() at time zone 'Africa/Lagos')::date - 13, (now() at time zone 'Africa/Lagos')::date, interval '1 day') d`;
-    const balances = await sql`select asset, sum(balance)::text as b from ledger_accounts where owner_user_id is not null group by asset order by asset`;
-    const fees = await sql`select asset, balance::text as b from ledger_accounts where kind = 'platform_fees' and owner_user_id is null order by asset`;
+    const balances = await sql`select a.code, coalesce((select sum(balance) from ledger_accounts where asset = a.code and owner_user_id is not null), 0)::text as held, coalesce((select sum(balance) from ledger_accounts where asset = a.code and owner_user_id is null and kind = 'platform_fees'), 0)::text as fees from assets a order by (a.code <> 'NGN'), a.code`;
+    const volume = await sql`select to_char(d, 'DD Mon') as k, (select coalesce(sum(amount), 0) / 100 from transactions where status = 'SUCCESSFUL' and asset = 'NGN' and (created_at at time zone 'Africa/Lagos')::date = d::date)::float8 as v from generate_series((now() at time zone 'Africa/Lagos')::date - 13, (now() at time zone 'Africa/Lagos')::date, interval '1 day') d`;
     const a = await analytics(false);
-    const recent = await sql`select reference, type, status, asset, amount::text as amount, created_at from transactions order by created_at desc limit 10`;
-    return { stats: [stat('Customers', s.users), stat('New (7 days)', s.new7), stat('Verified', s.verified), stat('No debit', s.nodebit), stat('Transactions (24h)', s.tx24), stat('Need review', s.review), stat('Open support', s.support), stat('Failed webhooks', s.hooks),
-        ...balances.map((r) => stat(`Customer funds (${r.asset})`, money(r.b, r.asset))), ...fees.map((r) => stat(`Fees earned (${r.asset})`, money(r.b, r.asset)))],
-      charts: [bars('New sign-ups, last 14 days', signups), a.charts![0]],
-      tables: [table('Latest transactions', ['When', 'Type', 'Status', 'Amount', 'Reference'], recent.map((r) => row([when(r.created_at), r.type, r.status, money(r.amount, r.asset), r.reference])))] };
+    const recent = await sql`select reference, type, status, asset, amount::text as amount, created_at from transactions order by created_at desc limit 8`;
+    const ngn = balances.find((r) => r.code === 'NGN');
+    return { stats: [stat('Customer funds', money(ngn?.held, 'NGN')), stat('Fees earned', money(ngn?.fees, 'NGN')), stat('Customers', s.users), stat('Transactions (24h)', s.tx24),
+        stat('New (7 days)', s.new7), stat('Verified', s.verified), stat('No debit', s.nodebit), stat('Need review', s.review), stat('Open support', s.support), stat('Failed webhooks', s.hooks)],
+      charts: [bars('Naira volume (₦), last 14 days', volume), bars('New sign-ups, last 14 days', signups), a.charts![2], a.charts![1]],
+      tables: [table('Latest transactions', ['When', 'Type', 'Status', 'Amount', 'Reference'], recent.map((r) => row([when(r.created_at), r.type, r.status, money(r.amount, r.asset), r.reference]))),
+        table('Wallets', ['Asset', 'Customers hold', 'Fees earned'], balances.map((r) => row([r.code, money(r.held, r.code), money(r.fees, r.code)])))] };
   },
   'customers-all': (p) => customers('all', p), 'customers-verified': (p) => customers('verified', p), 'customers-pending': (p) => customers('pending', p), 'customers-nodebit': (p) => customers('nodebit', p),
   'tx-analytics': () => analytics(false),

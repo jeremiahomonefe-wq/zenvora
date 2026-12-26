@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Btn, Card, Err, Input, Note, Select } from '../components/ui';
 import { errorText, secure } from '../lib/api';
 import { fmt, lagos } from '../lib/format';
+import { Icon } from '../components/Icon';
 import { Badge, Confirm, Table, UserPanel, adminPost, useGet } from './Admin';
 
 const cell = (v: any): ReactNode => (v?.m !== undefined ? fmt(v.m, v.a) : v?.t ? lagos(v.t) : typeof v === 'string' && /^([A-Z_]{6,}|active|restricted|suspended|verified)$/.test(v) ? <Badge s={v} /> : v);
@@ -13,6 +14,36 @@ const csv = (t: any) => {
   a.download = `${t.title}.csv`; a.click();
 };
 
+const ICON: [RegExp, string][] = [[/fund|net|fee/i, 'wallet'], [/customer|new|matching/i, 'user'], [/verified|success/i, 'shield'], [/transaction|logged/i, 'swap'], [/review|average/i, 'clock'], [/support/i, 'help'], [/debit|drift|unbalanced|error|failed|rejected/i, 'lock']];
+const ALERT = /review|debit|failed|error|unbalanced|drift|rejected/i;
+function Stat({ label, value, big }: { label: string; value: any; big?: boolean }) {
+  const bad = ALERT.test(label) && Number(value) > 0;
+  return (<div className={`card flex items-start justify-between gap-2 ${big ? '!bg-gradient-to-br !from-[#0f5e53] !to-[#061512] !text-white' : ''} ${bad ? '!border-red-500/50' : ''}`}>
+    <span className="min-w-0"><span className={`block text-xs font-semibold ${big ? 'text-white/70' : 'text-neutral-500'}`}>{label}</span><span className={`mt-1 block break-words font-bold tracking-tight ${big ? 'text-2xl xl:text-3xl' : 'text-2xl'} ${bad ? 'text-red-600 dark:text-red-400' : ''}`}>{cell(value)}</span></span>
+    <span className={`hidden h-10 w-10 flex-none place-items-center rounded-2xl sm:grid ${big ? 'bg-white/10' : 'bg-acc/10 text-acc'}`}><Icon n={ICON.find(([r]) => r.test(label))?.[1] ?? 'list'} /></span></div>);
+}
+const COLORS = ['#0e8f7e', '#f59e0b', '#6366f1', '#ef4444', '#2775ca', '#a855f7', '#84cc16', '#64748b'];
+const short = (n: number) => Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+function Chart({ title, points }: { title: string; points: [string, number][] }) {
+  const max = Math.max(1, ...points.map((p) => p[1])), total = points.reduce((n, p) => n + p[1], 0);
+  const trend = /days/.test(title), donut = /status/i.test(title);
+  const xy = points.map(([, v], i) => `${(i / Math.max(1, points.length - 1)) * 300},${95 - (v / max) * 88}`).join(' ');
+  let at = 0;
+  const tone: Record<string, string> = { SUCCESSFUL: '#0e8f7e', FAILED: '#ef4444', PENDING: '#f59e0b', PROCESSING: '#2775ca', REQUIRES_REVIEW: '#a855f7' };
+  const color = (k: string, i: number) => tone[k] ?? COLORS[i % 8];
+  return (<div className="card flex flex-col gap-3"><div className="flex items-baseline justify-between gap-2"><b>{title}</b><span className="text-xl font-bold">{short(total)}</span></div>
+    {!total ? <p className="grid h-32 place-items-center text-sm text-neutral-500">No data yet</p> : trend ? (<>
+      <svg viewBox="0 0 300 100" preserveAspectRatio="none" className="h-36 w-full text-acc" role="img" aria-label={`${title}: ${points.map((p) => p.join(' ')).join(', ')}`}>
+        {[7, 51, 95].map((y) => <line key={y} x1="0" x2="300" y1={y} y2={y} stroke="currentColor" opacity=".12" vectorEffect="non-scaling-stroke" />)}
+        <polygon points={`0,95 ${xy} 300,95`} fill="currentColor" opacity=".13" /><polyline points={xy} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" /></svg>
+      <div className="flex justify-between text-xs text-neutral-500"><span>{points[0][0]}</span><span>Peak {short(max)}</span><span>{points[points.length - 1][0]}</span></div></>
+    ) : donut ? (<div className="flex flex-wrap items-center justify-center gap-6">
+      <svg viewBox="0 0 42 42" className="h-36 w-36 -rotate-90" aria-hidden>{points.map(([k, v], i) => { const pct = (v / total) * 100, o = at; at += pct; return <circle key={k} cx="21" cy="21" r="15.915" fill="none" stroke={color(k, i)} strokeWidth="6" strokeDasharray={`${pct} ${100 - pct}`} strokeDashoffset={-o} />; })}</svg>
+      <ul className="flex min-w-[10rem] flex-col gap-1 text-xs">{points.map(([k, v], i) => <li key={k} className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: color(k, i) }} /><span className="flex-1">{k.replace(/_/g, ' ')}</span><b>{v}</b></li>)}</ul></div>
+    ) : points.map(([k, v], i) => <div key={k} className="grid grid-cols-[7rem_1fr_3rem] items-center gap-2 text-xs"><span className="truncate">{k.replace(/_/g, ' ')}</span><span className="h-2.5 rounded-full bg-black/5 dark:bg-white/10"><span className="block h-2.5 rounded-full" style={{ width: `${(v / max) * 100}%`, background: COLORS[i % 8] }} /></span><b className="text-right">{v}</b></div>)}
+  </div>);
+}
+
 export function Report({ name, token, role, go }: { name: string; token: string; role: string; go: (v: string) => void }) {
   const [q, setQ] = useState(''); const [sel, setSel] = useState('');
   const { d, e, reload } = useGet<any>(`/api/admin/page/${name}${q ? `?q=${encodeURIComponent(q)}` : ''}`, token);
@@ -20,9 +51,11 @@ export function Report({ name, token, role, go }: { name: string; token: string;
     {SEARCHABLE.test(name) && <Input label="Search" placeholder={name === 'api-logs' ? 'Path, error, status or request ID' : 'Email or username'} value={q} onChange={(x) => setQ(x.target.value.trim())} />}
     <Err>{e}</Err>{!d && !e && <Note>Loading…</Note>}
     {d?.note && <Note>{d.note}</Note>}
-    {!!d?.stats?.length && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{d.stats.map((s: any) => <Card key={s.label}><p className="text-sm text-neutral-500">{s.label}</p><p className="break-words text-xl font-bold">{cell(s.value)}</p></Card>)}</div>}
-    {!!d?.charts?.length && <div className="grid gap-3 lg:grid-cols-2">{d.charts.map((c: any) => { const max = Math.max(1, ...c.points.map((p: any) => p[1])); return (
-      <Card key={c.title} className="flex flex-col gap-1.5"><b>{c.title}</b>{c.points.length ? c.points.map(([k, v]: [string, number]) => <div key={k} className="grid grid-cols-[7rem_1fr_3rem] items-center gap-2 text-xs"><span className="truncate">{k}</span><span className="h-2 rounded-full bg-black/5 dark:bg-white/10"><span className="block h-2 rounded-full bg-acc" style={{ width: `${(v / max) * 100}%` }} /></span><span className="text-right">{v}</span></div>) : <Note>No data yet.</Note>}</Card>); })}</div>}
+    {!!d?.stats?.length && (name === 'dashboard' ? <>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{d.stats.slice(0, 4).map((s: any) => <Stat key={s.label} {...s} big />)}</div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">{d.stats.slice(4).map((s: any) => <Stat key={s.label} {...s} />)}</div></>
+      : <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{d.stats.map((s: any) => <Stat key={s.label} {...s} />)}</div>)}
+    {!!d?.charts?.length && <div className="grid gap-3 lg:grid-cols-2">{d.charts.map((c: any) => <Chart key={c.title} {...c} />)}</div>}
     {sel && (name === 'kyc' ? <KycFix token={token} role={role} id={sel} done={reload} close={() => setSel('')} /> : <><button className="self-end text-sm font-semibold underline" onClick={() => setSel('')}>Close customer</button><UserPanel token={token} role={role} id={sel} key={sel} /></>)}
     {d?.tables?.map((t: any) => <Card key={t.title} className="flex flex-col gap-2"><div className="flex justify-between gap-2"><b>{t.title}</b>{!!t.rows.length && t.kind !== 'nav' && <button className="text-sm font-semibold underline" onClick={() => csv(t)}>Export CSV</button>}</div>
       <Table cols={t.columns.map((h: string, i: number) => [h, (r: any) => cell(r.c[i])])} rows={t.rows} onRow={t.kind ? (r: any) => (t.kind === 'nav' ? go(r.id) : (setSel(r.id), window.scrollTo(0, 0))) : undefined} /></Card>)}

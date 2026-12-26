@@ -20,18 +20,21 @@ export default function AdminApp() {
   const [token, setToken] = useState(''); const [role, setRole] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(errorText(e)); } finally { setBusy(false); } };
+  if (stage === 'in') return <Dashboard token={token} role={role} signOut={() => { adminPost('/api/admin/logout', token).catch(() => {}); setToken(''); setStage('login'); }} />;
   return (
-    <div className="min-h-screen bg-paper px-4 py-6 dark:bg-night">
-      <div className="mx-auto mb-5 flex max-w-6xl items-center gap-4 text-xl font-bold"><Logo />Zenvora Admin{stage === 'in' && <><span className="rounded-full bg-black/5 px-3 py-1 text-xs font-semibold dark:bg-white/10">{role.replace('_', ' ')}</span><button className="ml-auto text-sm font-semibold" onClick={() => { adminPost('/api/admin/logout', token).catch(() => {}); setToken(''); setStage('login'); }}>Sign out</button></>}</div>
+    <div className="grid min-h-screen content-center bg-[radial-gradient(120%_80%_at_50%_110%,#0f6a5e_0,#071513_55%)] px-4 py-8">
+      <div className="mx-auto mb-6 flex items-center gap-4 text-2xl font-bold text-white"><Logo />Zenvora Admin</div>
       {stage === 'login' && <Card className="mx-auto flex max-w-md flex-col gap-3"><b>Sign in</b><Input label="Work email" type="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} /><Input label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         <Err>{err}</Err><Btn busy={busy} disabled={!email || password.length < 8} onClick={() => run(async () => { await secure('POST', '/api/admin/login', { email, password }); setStage('code'); })}>Continue</Btn><Note>We’ll email a code every time you sign in.</Note></Card>}
       {stage === 'code' && <Card className="mx-auto flex max-w-md flex-col gap-3"><b>Enter the code we emailed</b><Input label="6-digit code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
         <Err>{err}</Err><Btn tone="acc" busy={busy} disabled={code.length !== 6} onClick={() => run(async () => { const r = await secure<{ token: string; role: string }>('POST', '/api/admin/verify', { email, code }); setToken(r.token); setRole(r.role); setPassword(''); setCode(''); setStage('in'); })}>Verify</Btn></Card>}
-      {stage === 'in' && <Dashboard token={token} role={role} />}
     </div>
   );
 }
 
+const NAVICON: Record<string, string> = { dashboard: 'home', notifications: 'bell', kyc: 'shield', 'customers-all': 'user', 'customers-verified': 'check', 'customers-pending': 'clock', 'customers-nodebit': 'lock',
+  'tx-all': 'list', 'tx-deposit': 'down', 'tx-withdrawal': 'up', 'tx-buy': 'plus', 'tx-sell': 'swap', 'tx-review': 'clock', 'tx-analytics': 'trade', 'crypto-overview': 'globe', 'crypto-users': 'user', 'tx-crypto': 'swap', 'crypto-pnl': 'trade', assets: 'wallet',
+  'org-ledger': 'bank', 'ledger-audit': 'shield', pnl: 'trade', fees: 'gear', recon: 'check', services: 'gear', 'api-logs': 'doc', campaigns: 'send', support: 'help', closures: 'x', team: 'user', audit: 'doc', settings: 'gear' };
 const MENU: [string, [string, string][]][] = [
   ['', [['dashboard', 'Dashboard'], ['notifications', 'Notifications']]],
   ['Customers', [['customers-all', 'All customers'], ['customers-verified', 'Verified'], ['customers-pending', 'Pending'], ['customers-nodebit', 'No debit'], ['kyc', 'Pending KYC']]],
@@ -41,28 +44,31 @@ const MENU: [string, [string, string][]][] = [
   ['Operations', [['services', 'Service control'], ['api-logs', 'API logs'], ['campaigns', 'Campaigns'], ['support', 'Support'], ['closures', 'Closures']]],
   ['Administration', [['team', 'Team'], ['audit', 'Audit'], ['settings', 'Settings']]],
 ];
-function Dashboard({ token, role }: { token: string; role: string }) {
+function Dashboard({ token, role, signOut }: { token: string; role: string; signOut: () => void }) {
   const [view, setView] = useState('dashboard'); const [open, setOpen] = useState(false);
   const go = (v: string) => { setView(v); setOpen(false); window.scrollTo(0, 0); };
   const title = MENU.flatMap((g) => g[1]).find(([id]) => id === view)?.[1];
   const tx = view.startsWith('tx-') && view !== 'tx-analytics' ? view.slice(3) : '';
-  const nav = MENU.map(([group, items]) => <div key={group} className="mb-3">{group && <p className="px-3 py-1 text-xs font-bold text-neutral-500">{group}</p>}
-    {items.map(([id, label]) => <button key={id} onClick={() => go(id)} aria-current={view === id ? 'page' : undefined} className={`block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold ${view === id ? 'bg-ink text-white dark:bg-white dark:text-ink' : ''}`}>{label}</button>)}</div>);
+  const nav = MENU.map(([group, items]) => <div key={group} className="mb-4">{group && <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-widest text-white/40">{group}</p>}
+    {items.map(([id, label]) => <button key={id} onClick={() => go(id)} aria-current={view === id ? 'page' : undefined} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition ${view === id ? 'bg-acc text-white shadow-lift' : 'text-white/70 hover:bg-white/10 hover:text-white'}`}><Icon n={NAVICON[id]} className="h-4 w-4 flex-none" />{label}</button>)}</div>);
+  const brand = <div className="mb-6 flex items-center gap-4 px-3 text-lg font-bold text-white"><Logo />Zenvora Admin</div>;
+  const account = <div className="mt-2 border-t border-white/10 px-3 pt-4 text-white"><p className="text-sm font-semibold capitalize">{role.replace('_', ' ')}</p><button className="mt-2 flex items-center gap-2 text-sm text-white/60" onClick={signOut}><Icon n="out" className="h-4 w-4" />Sign out</button></div>;
   return (
-    <div className="mx-auto max-w-7xl md:flex md:gap-6">
-      <aside className="hidden w-56 flex-none md:block"><nav>{nav}</nav></aside>
-      {open && <div className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setOpen(false)}>
-        <nav className="h-full w-72 max-w-[85%] overflow-y-auto bg-paper p-4 dark:bg-night" onClick={(e) => e.stopPropagation()}><button className="mb-3 px-3 text-sm font-semibold underline" onClick={() => setOpen(false)}>Close menu</button>{nav}</nav></div>}
-      <main className="min-w-0 flex-1">
-        <div className="mb-4 flex items-center gap-3">
-          <button className="grid h-11 w-11 place-items-center rounded-full bg-black/5 dark:bg-white/10 md:hidden" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}><Icon n="menu" /></button>
-          <h1 className="text-2xl font-bold">{title}</h1></div>
+    <div className="min-h-screen bg-paper dark:bg-night md:flex">
+      <aside className="sticky top-0 hidden h-screen w-64 flex-none overflow-y-auto bg-[#071513] p-4 md:block">{brand}<nav>{nav}</nav>{account}</aside>
+      {open && <div className="fixed inset-0 z-30 bg-black/60 md:hidden" onClick={() => setOpen(false)}>
+        <div className="h-full w-72 max-w-[85%] overflow-y-auto bg-[#071513] p-4" onClick={(e) => e.stopPropagation()}><button className="mb-3 flex items-center gap-2 px-3 text-sm font-semibold text-white" onClick={() => setOpen(false)}><Icon n="x" />Close menu</button>{brand}<nav>{nav}</nav>{account}</div></div>}
+      <main className="min-w-0 flex-1 p-4 md:p-8"><div className="mx-auto max-w-6xl">
+        <div className="mb-5 flex items-center gap-3">
+          <button className="grid h-11 w-11 flex-none place-items-center rounded-2xl bg-[#071513] text-white md:hidden" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}><Icon n="menu" /></button>
+          <div className="min-w-0 flex-1"><h1 className="truncate text-2xl font-bold tracking-tight">{title}</h1><p className="text-xs text-neutral-500">{new Date().toLocaleDateString('en-NG', { timeZone: 'Africa/Lagos', dateStyle: 'full' })}</p></div>
+          <button aria-label="Alerts" onClick={() => go('notifications')} className="grid h-11 w-11 flex-none place-items-center rounded-full bg-black/5 dark:bg-white/10"><Icon n="bell" /></button></div>
         {tx ? <Txs key={view} token={token} role={role} type={tx === 'all' || tx === 'review' ? '' : tx} status={tx === 'review' ? 'REQUIRES_REVIEW' : ''} />
         : view === 'recon' ? <Recon token={token} role={role} /> : view === 'support' ? <SupportInbox token={token} /> : view === 'assets' ? <Assets token={token} role={role} />
         : view === 'closures' ? <Closures token={token} role={role} /> : view === 'audit' ? <Audit token={token} /> : view === 'fees' || view === 'settings' ? <Settings key={view} token={token} role={role} fees={view === 'fees'} />
         : view === 'services' ? <Services token={token} role={role} /> : view === 'team' ? <Team token={token} role={role} /> : view === 'campaigns' ? <Campaigns token={token} role={role} />
         : <Report key={view} name={view} token={token} role={role} go={go} />}
-      </main>
+      </div></main>
     </div>
   );
 }
@@ -77,9 +83,9 @@ export function Confirm({ token, label, disabled, run }: { token: string; label:
     <Err>{err}</Err>{ok && <p role="status" className="text-sm text-acc">{ok}</p>}</div>);
 }
 export function Table({ cols, rows, onRow }: { cols: [string, (r: any) => ReactNode][]; rows: any[]; onRow?: (r: any) => void }) {
-  if (!rows.length) return <Note>Nothing to show.</Note>;
-  return (<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-neutral-500">{cols.map(([h]) => <th key={h} className="whitespace-nowrap px-2 py-2 font-semibold">{h}</th>)}</tr></thead>
-    <tbody>{rows.map((r, i) => <tr key={i} onClick={() => onRow?.(r)} className={`border-t border-black/10 dark:border-white/10 ${onRow ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/5' : ''}`}>{cols.map(([h, f]) => <td key={h} className="whitespace-nowrap px-2 py-2">{f(r)}</td>)}</tr>)}</tbody></table></div>);
+  if (!rows.length) return <p className="rounded-2xl border border-dashed border-black/15 py-8 text-center text-sm text-neutral-500 dark:border-white/15">Nothing to show yet.</p>;
+  return (<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="bg-black/[.04] text-xs uppercase tracking-wide text-neutral-500 dark:bg-white/5">{cols.map(([h]) => <th key={h} className="whitespace-nowrap px-3 py-2.5 font-semibold first:rounded-l-xl last:rounded-r-xl">{h}</th>)}</tr></thead>
+    <tbody>{rows.map((r, i) => <tr key={i} onClick={() => onRow?.(r)} className={`border-t border-black/10 dark:border-white/10 ${onRow ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/5' : ''}`}>{cols.map(([h, f]) => <td key={h} className="whitespace-nowrap px-3 py-3">{f(r)}</td>)}</tr>)}</tbody></table></div>);
 }
 export const Badge = ({ s }: { s: string }) => <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${['SUCCESSFUL', 'active', 'verified', 'resolved'].includes(s) ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : ['FAILED', 'suspended', 'REQUIRES_REVIEW', 'restricted'].includes(s) ? 'bg-red-500/15 text-red-700 dark:text-red-300' : 'bg-black/5 dark:bg-white/10'}`}>{s}</span>;
 export const useGet = <T,>(path: string, token: string, deps: unknown[] = []) => { const [d, setD] = useState<T | null>(null); const [e, setE] = useState(''); const [n, setN] = useState(0); useEffect(() => { setE(''); adminGet<T>(path, token).then(setD).catch((x) => setE(errorText(x))); }, [path, token, n, ...deps]); return { d, e, reload: () => setN((v) => v + 1) }; };

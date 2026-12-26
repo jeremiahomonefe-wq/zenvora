@@ -10,7 +10,7 @@ import Settings from './pages/Settings';
 import { History, Order } from './pages/Activity';
 import { Receive, SendCrypto, TopUp, Trade, Withdraw } from './pages/Money';
 import { Alerts, Notifications, Rewards, Statements, Support } from './pages/Engage';
-import Markets from './pages/Markets';
+import Markets, { CoinPage } from './pages/Markets';
 import { get } from './lib/api';
 import { useQuery } from '@tanstack/react-query';
 
@@ -43,6 +43,7 @@ function Shell() {
         {view === 'home' && <Home go={go} />}
         {view === 'topup' && <TopUp go={go} />}
         {view === 'markets' && <Markets go={go} />}
+        {base === 'coin' && <CoinPage key={view} go={go} code={view.slice(5)} />}
         {view.startsWith('trade:') && <Trade key={view} go={go} start={view.split(':')[1] === 'sell' ? 'sell' : 'buy'} asset={view.split(':')[2]} />}
         {view === 'withdraw' && <Withdraw go={go} />}
         {view.startsWith('receive:') && <Receive key={view} go={go} asset={view.split(':')[1]} />}
@@ -58,7 +59,7 @@ function Shell() {
         {base === 'support' && <Support go={go} id={view.includes(':') ? view.slice(8) : undefined} />}
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-10 flex justify-around border-t border-black/10 bg-paper/90 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur dark:border-white/10 dark:bg-night/90 md:hidden">
-        {NAV.map(([id, label, icon]) => <button key={id} onClick={() => go(id)} className={`flex w-20 flex-col items-center gap-1 py-1 text-xs font-semibold ${base === id ? 'text-acc' : 'text-neutral-500'}`}><Icon n={icon} />{label}</button>)}
+        {NAV.map(([id, label, icon]) => <button key={id} onClick={() => go(id)} className={`flex w-20 flex-col items-center gap-1 py-1 text-xs font-semibold ${base === id || (id === 'markets' && base === 'coin') ? 'text-acc' : 'text-neutral-500'}`}><Icon n={icon} />{label}</button>)}
       </nav>
     </div>
   );

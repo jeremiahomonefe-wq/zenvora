@@ -35,7 +35,7 @@ export default function Home({ go }: { go: (v: string) => void }) {
             <div className="relative mt-4 flex flex-wrap gap-2 text-sm">{(w.data?.balances ?? []).filter((b) => b.asset !== 'NGN' && b.availableMinor !== '0').map((b) => <span key={b.asset} className="rounded-full bg-white/10 px-3 py-1">{money(b.availableMinor, b.asset)}</span>)}
               {bal('NGN', 'reservedMinor') !== '0' && <span className="rounded-full bg-white/10 px-3 py-1">On hold {money(bal('NGN', 'reservedMinor'), 'NGN')}</span>}</div>
           </div>
-          <div className="grid grid-cols-4 gap-2">{([['plus', 'Top up', 'topup'], ['bank', 'Withdraw', 'withdraw'], ['swap', 'Crypto', 'markets'], ['list', 'Activity', 'history']] as const).map(([icon, label, to]) =>
+          <div className="grid grid-cols-4 gap-2">{([['plus', 'Add money', 'topup'], ['bank', 'To bank', 'withdraw'], ['swap', 'Convert', 'trade:buy:USDT'], ['wallet', 'Wallets', 'markets']] as const).map(([icon, label, to]) =>
             <button key={to} onClick={() => go(to)} className="card flex flex-col items-center gap-2 !p-3 text-xs font-semibold"><span className="grid h-11 w-11 place-items-center rounded-full bg-acc/10 text-acc"><Icon n={icon} /></span>{label}</button>)}</div>
           {restricted && <Card><Note>Withdrawals are paused until <b>{lagos(me!.payoutRestrictedUntil!)}</b> after your recent security change.</Note></Card>}
         </section>

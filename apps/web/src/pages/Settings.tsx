@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon } from '../components/Icon';
 import { ChangePassword, Devices, Passkeys, PushToggle } from '../components/Security';
+import { applyTheme, getTheme, type Theme } from '../lib/theme';
 import { canInstall, isInstalled, promptInstall } from '../lib/nav';
 import { Banks, IdentityForm, PinForm, UsernameForm, useMe, type Me } from '../components/Setup';
-import { Btn, Card, digits, Err, Input, Modal, Note, Page, Select, Spin } from '../components/ui';
+import { Btn, Card, digits, Err, Input, Modal, Note, Page, Segmented, Select, Spin } from '../components/ui';
 import { errorText, get, logout, post, secure } from '../lib/api';
 import { lagos } from '../lib/format';
 
@@ -53,12 +54,12 @@ const GROUPS: [string, [string, string, string, string][]][] = [
   ['Account', [['identity', 'shield', 'Identity verification', 'BVN and face check'], ['username', 'user', 'Username', 'How we greet you']]],
   ['Security', [['pin', 'lock', 'Transaction PIN', 'Required for withdrawals'], ['password', 'shield', 'Password', 'Change your password'], ['passkeys', 'camera', 'Fingerprint or Face ID', 'Sign in without typing'], ['devices', 'list', 'Signed-in devices', 'Sign out other devices']]],
   ['Payments', [['bank', 'bank', 'Bank accounts', 'For withdrawals'], ['wallets', 'wallet', 'Crypto addresses', 'Saved wallets']]],
-  ['Preferences', [['push', 'bell', 'Push alerts', 'On this device'], ['install', 'plus', 'Install app', 'Add to your home screen'], ['go:notifications', 'bell', 'Notifications', 'Your alerts and messages'], ['go:alerts', 'clock', 'Price alerts', 'Watch coin prices'], ['go:statements', 'doc', 'Statements', 'Download your history']]],
+  ['Preferences', [['theme', 'theme', 'Theme', 'Light, dark or automatic'], ['push', 'bell', 'Push alerts', 'On this device'], ['install', 'plus', 'Install app', 'Add to your home screen'], ['go:notifications', 'bell', 'Notifications', 'Your alerts and messages'], ['go:alerts', 'clock', 'Price alerts', 'Watch coin prices'], ['go:statements', 'doc', 'Statements', 'Download your history']]],
   ['Help', [['go:support', 'help', 'Help and support', 'Talk to our team'], ['closure', 'x', 'Close account', 'Request account closure']]],
 ];
 
 export default function Settings({ go }: { go: (v: string) => void }) {
-  const qc = useQueryClient(); const me = useMe(); const [open, setOpen] = useState('');
+  const qc = useQueryClient(); const me = useMe(); const [open, setOpen] = useState(''); const [theme, setTheme] = useState(getTheme);
   if (!me.data) return <Page title="Settings" onBack={() => go('home')}>{me.isError ? <Err>{errorText(me.error)}</Err> : <Spin />}</Page>;
   const d = me.data, title = GROUPS.flatMap((g) => g[1]).find((r) => r[0] === open)?.[2] ?? '';
   const status: Record<string, string> = { identity: d.kycStatus === 'verified' ? 'Verified' : 'Not verified', username: d.username ? `@${d.username}` : 'Not set', pin: d.pinSet ? 'Set' : 'Not set' };
@@ -68,10 +69,10 @@ export default function Settings({ go }: { go: (v: string) => void }) {
       {GROUPS.map(([group, rows]) => <section key={group}><p className="mb-2 text-sm font-semibold text-neutral-500">{group}</p><Card className="!py-1"><div className="divide-y divide-black/5 dark:divide-white/10">
         {rows.map(([id, icon, label, sub]) => <button key={id} onClick={() => (id.startsWith('go:') ? go(id.slice(3)) : setOpen(id))} className="flex w-full items-center gap-3 py-3 text-left">
           <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-acc/10 text-acc"><Icon n={icon} /></span><span className="min-w-0 flex-1"><b className="block">{label}</b><small className="text-neutral-500">{sub}</small></span>
-          {status[id] && <span className="text-xs font-semibold text-neutral-500">{status[id]}</span>}<Icon n="chevron" className="h-4 w-4 text-neutral-400" /></button>)}</div></Card></section>)}
+          {status[id] && <span className={`text-xs font-semibold ${/^Not/.test(status[id]) ? 'text-amber-500' : 'text-neutral-500'}`}>{status[id]}</span>}<Icon n="chevron" className="h-4 w-4 text-neutral-400" /></button>)}</div></Card></section>)}
       <Btn tone="soft" onClick={async () => { await logout(); qc.clear(); }}><Icon n="out" />Sign out</Btn>
       {open && <Modal title={title} onClose={() => setOpen('')}>
-        {open === 'identity' && <IdentityForm me={d} />}{open === 'username' && <UsernameForm me={d} />}{open === 'pin' && <PinForm me={d} />}{open === 'bank' && <Banks me={d} />}{open === 'wallets' && <Wallets me={d} />}{open === 'closure' && <Closure />}{open === 'password' && <ChangePassword />}{open === 'passkeys' && <Passkeys />}{open === 'devices' && <Devices />}{open === 'push' && <PushToggle />}
+        {open === 'identity' && <IdentityForm me={d} />}{open === 'username' && <UsernameForm me={d} />}{open === 'pin' && <PinForm me={d} />}{open === 'bank' && <Banks me={d} />}{open === 'wallets' && <Wallets me={d} />}{open === 'closure' && <Closure />}{open === 'theme' && <Segmented value={theme} set={(v) => { applyTheme(v as Theme); setTheme(v as Theme); }} options={[['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]} />}{open === 'password' && <ChangePassword />}{open === 'passkeys' && <Passkeys />}{open === 'devices' && <Devices />}{open === 'push' && <PushToggle />}
         {open === 'install' && <Card className="flex flex-col gap-3">{isInstalled() ? <Note>Zenvora is already installed on this device.</Note> : canInstall() ? <Btn tone="acc" onClick={promptInstall}>Install Zenvora</Btn> : <Note><b>iPhone:</b> in Safari, tap Share, then “Add to Home Screen”.<br /><b>Android:</b> open the Chrome menu, then tap “Install app” or “Add to Home screen”.</Note>}</Card>}
       </Modal>}
     </Page>

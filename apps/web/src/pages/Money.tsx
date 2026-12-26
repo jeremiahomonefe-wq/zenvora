@@ -1,154 +1,211 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon } from '../components/Icon';
-import { SetupModal } from '../components/Setup';
-import { Amount, Btn, Card, Coin, CopyButton, Empty, Segmented, digits, Err, Input, Note, Page, Row, Select, Spin } from '../components/ui';
+import { canScan, CoinPicker, Item, Keypad, Next, Panel, Qr, Round, Scanner } from '../components/kit';
+import { Banks, SetupModal, useMe } from '../components/Setup';
+import { Btn, Coin, digits, Empty, Err, Input, Modal, Note, Page, Row, Segmented, Spin } from '../components/ui';
 import { errorText, get, post, secure } from '../lib/api';
-import { decToInt, decimals, fmt, lagos, uuid } from '../lib/format';
+import { decToInt, decimals, fmt, intToDec, lagos, uuid } from '../lib/format';
 
 type Go = (v: string) => void;
+type Acct = { id: string; bankName: string; last4: string; accountName: string; usable: boolean; activeFrom: string };
+type Addr = { id: string; asset: string; chain: string; chainLabel: string; address: string; label: string | null; usable: boolean };
+type Quote = { quoteId: string; sendAsset: string; sendAmount: string; feeAmount: string; receiveAsset: string; receiveAmount: string; quotedPrice: string; expiresAt: string };
 const useKey = () => { const k = useRef(uuid()); return { get: () => k.current, renew: () => { k.current = uuid(); } }; };
 const refresh = (qc: ReturnType<typeof useQueryClient>) => { qc.invalidateQueries({ queryKey: ['wallet'] }); qc.invalidateQueries({ queryKey: ['tx'] }); };
-
 const useLimits = () => useQuery({ queryKey: ['limits'], queryFn: () => get<{ limits: Record<string, string> }>('/api/limits') });
+const useBalance = (asset: string) => useQuery({ queryKey: ['wallet'], queryFn: () => get<{ balances: { asset: string; availableMinor: string }[] }>('/api/wallet') }).data?.balances.find((b) => b.asset === asset)?.availableMinor ?? '0';
+const plain = (minor: bigint, asset: string) => intToDec(minor < 0n ? 0n : minor, decimals(asset)).replace(/\.?0+$/, '') || '0';
+const Chip = ({ on, ...p }: { on?: boolean; children: any; onClick: () => void }) => <button type="button" {...p} className={`h-10 flex-none rounded-xl px-3 text-sm font-semibold ${on ? 'bg-acc text-white' : 'bg-black/5 dark:bg-white/10'}`} />;
+const CATEGORIES = [['food', 'Food', '🍕'], ['groceries', 'Groceries', '🍎'], ['bills', 'Bills', '💡'], ['family', 'Family', '👪'], ['savings', 'Savings', '🏦'], ['business', 'Business', '💼']] as const;
 
 export function TopUp({ go }: { go: Go }) {
-  const [amt, setAmt] = useState(''); const key = useKey();
-  const kobo = decToInt(amt, 2);
+  const [open, setOpen] = useState(false); const [amt, setAmt] = useState(''); const key = useKey(); const limits = useLimits();
+  const kobo = decToInt(amt, 2), min = BigInt(limits.data?.limits['deposit.min_kobo'] ?? '0');
   const m = useMutation({ mutationFn: () => post<{ checkoutUrl: string }>('/api/deposits', { amountKobo: kobo }, { 'Idempotency-Key': key.get() }), onSuccess: (r) => { window.location.href = r.checkoutUrl; } });
-  const limits = useLimits();
   const pick = (v: string) => { setAmt(v); key.renew(); m.reset(); };
   return (
-    <Page title="Top up" onBack={() => go('home')}>
-      <Amount label="How much are you adding?" value={amt} onChange={pick} />
-      {limits.data && <Note>Minimum top-up {fmt(limits.data.limits['deposit.min_kobo'], 'NGN')}</Note>}
-      <div className="grid grid-cols-4 gap-2">{['5000', '10000', '50000', '100000'].map((v) => <button key={v} onClick={() => pick(v)} className={`h-11 rounded-full text-sm font-semibold ${amt === v ? 'bg-acc text-white' : 'bg-black/5 dark:bg-white/10'}`}>₦{Number(v) / 1000}k</button>)}</div>
-      <Card className="flex items-center gap-3"><span className="grid h-11 w-11 flex-none place-items-center rounded-full bg-acc/10 text-acc"><Icon n="shield" /></span><Note>You pay on our payment partner’s secure page. Your balance updates once the payment is confirmed.</Note></Card>
-      <Err>{m.isError && errorText(m.error)}</Err>
-      <Btn tone="acc" disabled={!kobo || kobo === '0'} busy={m.isPending} onClick={() => m.mutate()}>{kobo && kobo !== '0' ? `Pay ${fmt(kobo, 'NGN')}` : 'Enter an amount'}</Btn>
+    <Page title="Add money" onBack={() => go('home')}>
+      <Item icon="bank" title="Bank transfer or card" sub="Pay on our partner’s secure checkout page" onClick={() => setOpen(true)} />
+      <Panel className="flex flex-col gap-3"><p className="text-sm font-semibold text-neutral-500">Quick add</p><div className="grid grid-cols-4 gap-2">{['1000', '5000', '20000', '50000'].map((v) => <Chip key={v} onClick={() => { pick(v); setOpen(true); }}>₦{Number(v) / 1000}k</Chip>)}</div></Panel>
+      <div className="flex items-center gap-3 text-sm text-neutral-400"><span className="h-px flex-1 bg-black/10 dark:bg-white/10" />OR<span className="h-px flex-1 bg-black/10 dark:bg-white/10" /></div>
+      <Item tint icon="down" title="Receive crypto" sub="Deposit coins, then sell them for Naira" onClick={() => go('markets')} />
+      <Item icon="doc" title="Top-up history" sub="Check the status of a payment" onClick={() => go('history')} />
+      {open && <Modal title="Add money" onClose={() => setOpen(false)}>
+        <p className="text-center text-4xl font-bold">₦{amt || '0'}</p>
+        <Note>Minimum {fmt(min, 'NGN')}</Note>
+        <Keypad value={amt} onChange={pick} />
+        <Err>{m.isError && errorText(m.error)}</Err>
+        <Btn tone="acc" busy={m.isPending} disabled={!kobo || BigInt(kobo) < min || kobo === '0'} onClick={() => m.mutate()}>Continue to payment</Btn>
+      </Modal>}
     </Page>
   );
 }
-
-export function Trade({ go, start, asset }: { go: Go; start: 'buy' | 'sell'; asset: string }) {
-  const qc = useQueryClient(); const [side, setSide] = useState(start); const [amt, setAmt] = useState(''); const key = useKey();
-  const sendAsset = side === 'buy' ? 'NGN' : asset;
-  const minor = decToInt(amt, decimals(sendAsset));
-  const q = useMutation({ mutationFn: () => post<Quote>('/api/trades/quote', { side, asset, amount: minor }) });
-  const quote = q.data;
-  const [left, setLeft] = useState(0);
-  useEffect(() => { if (!quote) return; const t = setInterval(() => setLeft(Math.max(0, Math.round((new Date(quote.expiresAt).getTime() - Date.now()) / 1000))), 500); return () => clearInterval(t); }, [quote]);
-  const c = useMutation({ mutationFn: () => post<{ reference: string }>('/api/trades', { quoteId: quote!.quoteId, idempotencyKey: key.get() }), onSuccess: (r) => { refresh(qc); go('done:' + r.reference); } });
-  return (
-    <Page title={side === 'buy' ? `Buy ${asset}` : `Sell ${asset}`} onBack={() => go('markets')}>
-      <Segmented value={side} set={(s) => { setSide(s as 'buy' | 'sell'); setAmt(''); q.reset(); c.reset(); key.renew(); }} options={[['buy', 'Buy'], ['sell', 'Sell']]} />
-      <Amount label={side === 'buy' ? 'You pay' : 'You sell'} unit={side === 'buy' ? '₦' : asset} value={amt} onChange={(v) => { setAmt(v); q.reset(); key.renew(); }} />
-      {!quote && <Btn tone="acc" disabled={!minor || minor === '0'} busy={q.isPending} onClick={() => q.mutate()}>See price</Btn>}
-      <Err>{(q.isError && errorText(q.error)) || (c.isError && errorText(c.error))}</Err>
-      {quote && (
-        <Card className="flex flex-col gap-3">
-          <Row k="You send" v={fmt(quote.sendAmount, quote.sendAsset)} />
-          <Row k="Our fee" v={fmt(quote.feeAmount, quote.sendAsset)} />
-          <Row k="Rate" v={quote.quotedPrice} />
-          <Row k="You receive" v={fmt(quote.receiveAmount, quote.receiveAsset)} strong />
-          <Note>{left > 0 ? `Price held for ${left}s` : 'This price has expired.'}</Note>
-          {left > 0 ? <Btn tone="acc" busy={c.isPending} onClick={() => c.mutate()}>Confirm {side}</Btn> : <Btn onClick={() => { q.reset(); }}>Get a new price</Btn>}
-        </Card>
-      )}
-    </Page>
-  );
-}
-type Quote = { quoteId: string; sendAsset: string; sendAmount: string; feeAmount: string; receiveAsset: string; receiveAmount: string; quotedPrice: string; expiresAt: string };
 
 export function Withdraw({ go }: { go: Go }) {
-  const qc = useQueryClient(); const key = useKey();
-  const accts = useQuery({ queryKey: ['payout'], queryFn: () => get<{ accounts: { id: string; bankName: string; last4: string; accountName: string; usable: boolean; activeFrom: string }[] }>('/api/payout-accounts') });
-  const wallet = useQuery({ queryKey: ['wallet'], queryFn: () => get<{ balances: { asset: string; availableMinor: string }[] }>('/api/wallet') });
-  const [acct, setAcct] = useState(''); const [amt, setAmt] = useState(''); const [code, setCode] = useState(''); const [pin, setPin] = useState('');
-  const [step, setStep] = useState<1 | 2>(1); const [setup, setSetup] = useState(false);
-  const kobo = decToInt(amt, 2), available = wallet.data?.balances.find((b) => b.asset === 'NGN')?.availableMinor ?? '0';
-  const over = !!kobo && BigInt(kobo) + BigInt(useLimits().data?.limits['withdrawal.fee_kobo'] ?? '0') > BigInt(available);
-  const limits = useLimits();
-  const recent = useQuery({ queryKey: ['tx', 'recentwd'], queryFn: () => get<{ items: { bank?: string; last4?: string }[] }>('/api/transactions?type=withdrawal&limit=5') });
-  const fee = BigInt(limits.data?.limits['withdrawal.fee_kobo'] ?? '0'), min = BigInt(limits.data?.limits['withdrawal.min_kobo'] ?? '0'), daily = limits.data?.limits['withdrawal.daily_limit_kobo'];
-  const last = accts.data?.accounts.find((a) => a.usable && recent.data?.items[0]?.last4 === a.last4 && recent.data.items[0].bank === a.bankName);
-  useEffect(() => { if (last && !acct) setAcct(last.id); }, [last?.id]);
-  const under = !!kobo && kobo !== '0' && BigInt(kobo) < min;
-  const otp = useMutation({ mutationFn: () => post('/api/withdrawals/otp', {}) });
-  const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/withdrawals', { amountKobo: kobo, payoutAccountId: acct, pin, code, idempotencyKey: key.get() }, true), onSuccess: (r) => { refresh(qc); go('done:' + r.reference); } });
+  const qc = useQueryClient(); const key = useKey(); const me = useMe(); const limits = useLimits();
+  const accts = useQuery({ queryKey: ['payout'], queryFn: () => get<{ accounts: Acct[] }>('/api/payout-accounts') });
+  const recent = useQuery({ queryKey: ['tx', 'recentwd'], queryFn: () => get<{ items: { bank?: string; last4?: string; amountKobo: string }[] }>('/api/transactions?type=withdrawal&limit=20') });
+  const available = useBalance('NGN');
+  const [acct, setAcct] = useState(''); const [amt, setAmt] = useState(''); const [remark, setRemark] = useState(''); const [category, setCategory] = useState('');
+  const [code, setCode] = useState(''); const [pin, setPin] = useState(''); const [search, setSearch] = useState('');
+  const [sheet, setSheet] = useState<'' | 'confirm' | 'add' | 'setup'>('');
+  const kobo = decToInt(amt, 2), fee = BigInt(limits.data?.limits['withdrawal.fee_kobo'] ?? '0'), min = BigInt(limits.data?.limits['withdrawal.min_kobo'] ?? '0');
+  const value = BigInt(kobo ?? '0'), short = value + fee > BigInt(available), under = value > 0n && value < min;
   const chosen = accts.data?.accounts.find((a) => a.id === acct);
+  const otp = useMutation({ mutationFn: () => post('/api/withdrawals/otp', {}) });
+  const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/withdrawals', { amountKobo: kobo, payoutAccountId: acct, pin, code, idempotencyKey: key.get() }, true),
+    onSuccess: async (r) => { if (remark || category) await post(`/api/transactions/${r.reference}/note`, { category, remark }).catch(() => {}); refresh(qc); go('done:' + r.reference); } });
   if (accts.isPending) return <Spin />;
-  if (accts.isError) return <Page title="Withdraw" onBack={() => go('home')}><Err>{errorText(accts.error)}</Err></Page>;
-  if (!accts.data.accounts.length) return <Page title="Withdraw" onBack={() => go('home')}><Card className="text-center"><b>No bank account yet</b><Note>Finish setting up your account to add one.</Note></Card><Btn tone="acc" onClick={() => setSetup(true)}>Set up now</Btn>{setup && <SetupModal onClose={() => setSetup(false)} />}</Page>;
+  if (accts.isError) return <Page title="To bank account" onBack={() => go('home')}><Err>{errorText(accts.error)}</Err></Page>;
+  // most recently paid accounts first
+  const rank = (a: Acct) => { const i = recent.data?.items.findIndex((t) => t.last4 === a.last4 && t.bank === a.bankName) ?? -1; return i < 0 ? 999 : i; };
+  const list = [...accts.data.accounts].sort((a, b) => rank(a) - rank(b)).filter((a) => `${a.accountName} ${a.bankName} ${a.last4}`.toLowerCase().includes(search.toLowerCase()));
+  const suggestions = [...new Set([...(recent.data?.items.map((t) => plain(BigInt(t.amountKobo), 'NGN')) ?? []), '1000', '2000', '5000', '10000', '20000'])].slice(0, 5);
+  const badge = (a: Acct) => <span className="grid h-12 w-12 flex-none place-items-center rounded-full bg-gradient-to-br from-[#14b39d] to-acc-deep font-bold text-white">{a.bankName[0]}</span>;
+
+  if (!chosen) return (
+    <Page title="To bank account" onBack={() => go('home')}>
+      <button onClick={() => go('history')} className="self-end text-sm font-semibold text-acc">History</button>
+      <Item icon="plus" title="Add a bank account" sub="Must be in your verified name" onClick={() => setSheet(me.data?.kycStatus === 'verified' && me.data.pinSet ? 'add' : 'setup')} />
+      <Panel className="flex flex-col gap-2"><div className="flex items-center justify-between"><b>My accounts</b><input aria-label="Search accounts" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} className="w-32 rounded-full bg-black/5 px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-acc dark:bg-white/10" /></div>
+        {!list.length && <Note>{search ? 'No account matches.' : 'Saved accounts appear here.'}</Note>}
+        {list.map((a) => <button key={a.id} disabled={!a.usable} onClick={() => setAcct(a.id)} className="flex items-center gap-3 border-t border-black/5 py-3 text-left disabled:opacity-50 dark:border-white/10">{badge(a)}<span className="min-w-0"><b className="block truncate text-sm">{a.accountName}</b><small className="text-neutral-500">••{a.last4} · {a.bankName}{a.usable ? '' : ` · ready ${lagos(a.activeFrom)}`}</small></span></button>)}
+      </Panel>
+      {sheet === 'add' && me.data && <Modal title="Add bank account" onClose={() => setSheet('')}><Banks me={me.data} /></Modal>}
+      {sheet === 'setup' && <SetupModal onClose={() => setSheet('')} />}
+    </Page>
+  );
   return (
-    <Page title={step === 1 ? 'Withdraw' : 'Confirm withdrawal'} onBack={() => (step === 2 ? setStep(1) : go('home'))}>
-      {step === 1 ? (<>
-        <Amount label={`Available ${fmt(available, 'NGN')}`} value={amt} onChange={(v) => { setAmt(v); key.renew(); }} />
-        <Note>Fee {fmt(fee, 'NGN')} · Minimum {fmt(min, 'NGN')}{daily ? ` · Daily limit ${fmt(daily, 'NGN')}` : ''}</Note>
-        <Err>{(over && 'The amount plus the fee is more than your balance.') || (under && `The minimum withdrawal is ${fmt(min, 'NGN')}.`)}</Err>
-        <p className="text-sm font-semibold">Send to</p>
-        {accts.data.accounts.map((a) => <button key={a.id} disabled={!a.usable} onClick={() => { setAcct(a.id); key.renew(); }} aria-pressed={acct === a.id} className={`card flex items-center gap-3 text-left disabled:opacity-50 ${acct === a.id ? '!border-acc ring-1 ring-acc' : ''}`}>
-          <span className="grid h-11 w-11 flex-none place-items-center rounded-full bg-black/5 dark:bg-white/10"><Icon n="bank" /></span><span className="min-w-0 flex-1"><b className="block">{a.bankName} ••{a.last4}</b><small className="text-neutral-500">{last?.id === a.id ? 'Last used · ' : ''}{a.usable ? a.accountName : `Ready ${lagos(a.activeFrom)}`}</small></span>{acct === a.id && <Icon n="check" className="h-5 w-5 text-acc" />}</button>)}
-        <Btn tone="acc" busy={otp.isPending} disabled={!acct || !kobo || kobo === '0' || over || under || !limits.data} onClick={() => otp.mutate(undefined, { onSuccess: () => setStep(2) })}>Continue</Btn>
-      </>) : (<>
-        <Card className="flex flex-col gap-3"><Row k="Amount" v={fmt(kobo!, 'NGN')} strong /><Row k="To" v={`${chosen?.bankName} ••${chosen?.last4}`} /><Row k="Name" v={chosen?.accountName} /><Row k="Fee" v={fmt(fee, 'NGN')} /><Row k="Total taken from balance" v={fmt(BigInt(kobo!) + fee, 'NGN')} strong /></Card>
-        <Input label="Code from your email" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} />
-        <button onClick={() => otp.mutate()} disabled={otp.isPending} className="self-start text-sm font-semibold text-acc">Send a new code</button>
-        <Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
-        <Btn tone="acc" busy={w.isPending} disabled={code.length !== 6 || pin.length < 4} onClick={() => w.mutate()}>Withdraw {fmt(kobo!, 'NGN')}</Btn>
-      </>)}
-      <Err>{(otp.isError && errorText(otp.error)) || (w.isError && errorText(w.error))}</Err>
+    <Page title="To bank account" onBack={() => setAcct('')}>
+      <div className="flex items-center gap-3">{badge(chosen)}<span className="min-w-0"><b className="block truncate">{chosen.accountName}</b><small className="text-neutral-500">••{chosen.last4} · {chosen.bankName}</small></span></div>
+      <Panel className="flex flex-col gap-3"><p className="text-sm font-semibold">Amount</p>
+        <p className={`border-b-2 border-acc pb-2 text-4xl font-bold ${amt ? '' : 'text-neutral-300 dark:text-neutral-600'}`}>₦{amt || plain(min, 'NGN')}</p>
+        <div className="flex gap-2 overflow-x-auto">{suggestions.map((v) => <Chip key={v} on={amt === v} onClick={() => { setAmt(v); key.renew(); }}>₦{Number(v).toLocaleString('en-NG')}</Chip>)}</div>
+        <Note>Balance {fmt(available, 'NGN')} · Fee {fmt(fee, 'NGN')}</Note><Err>{under && `The minimum is ${fmt(min, 'NGN')}.`}</Err></Panel>
+      <Panel className="flex flex-col gap-3"><input aria-label="Remark" maxLength={80} placeholder="What’s this for? (optional)" value={remark} onChange={(e) => setRemark(e.target.value)} className="border-b border-black/10 bg-transparent py-2 outline-none focus:border-acc dark:border-white/10" />
+        <div className="grid grid-cols-6 gap-1">{CATEGORIES.map(([id, label, glyph]) => <button key={id} aria-pressed={category === id} onClick={() => setCategory(category === id ? '' : id)} className="flex flex-col items-center gap-1 text-[11px]"><span className={`grid h-11 w-11 place-items-center rounded-full text-lg ${category === id ? 'bg-acc/20 ring-2 ring-acc' : 'bg-black/5 dark:bg-white/10'}`}>{glyph}</span>{label}</button>)}</div></Panel>
+      <Keypad value={amt} onChange={(v) => { setAmt(v); key.renew(); }} />
+      <Next disabled={!value || under || !limits.data} onClick={() => { setSheet('confirm'); w.reset(); if (!short) otp.mutate(); }}>Confirm</Next>
+      {sheet === 'confirm' && <Modal title="Review payment" onClose={() => setSheet('')}>
+        <p className="text-center text-4xl font-bold">{fmt(value, 'NGN')}</p>
+        <Panel className="flex flex-col gap-3 text-sm"><Row k="Bank" v={chosen.bankName} /><Row k="Account" v={`••${chosen.last4}`} /><Row k="Name" v={chosen.accountName} /><Row k="Fee" v={fmt(fee, 'NGN')} /><Row k="Total" v={fmt(value + fee, 'NGN')} strong />{remark && <Row k="Remark" v={remark} />}</Panel>
+        <Panel><Row k="Available balance" v={fmt(available, 'NGN')} />{short && <div className="mt-2 flex justify-between text-sm"><span className="font-semibold text-red-600">Insufficient balance</span><button className="font-semibold text-acc" onClick={() => go('topup')}>Add money →</button></div>}</Panel>
+        {!short && <>
+          <Input label="Code from your email" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} />
+          <button onClick={() => otp.mutate()} disabled={otp.isPending} className="self-start text-sm font-semibold text-acc">{otp.isPending ? 'Sending…' : 'Send a new code'}</button>
+          <Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} /></>}
+        <Err>{(otp.isError && errorText(otp.error)) || (w.isError && errorText(w.error))}</Err>
+        <Btn tone="acc" busy={w.isPending} disabled={short || code.length !== 6 || pin.length < 4} onClick={() => w.mutate()}>Pay {fmt(value, 'NGN')}</Btn>
+      </Modal>}
     </Page>
   );
 }
 
-export function Receive({ go, asset }: { go: Go; asset: string }) {
-  const nets = useQuery({ queryKey: ['nets', asset], queryFn: () => get<{ networks: { id: string; label: string; confirmations: number }[] }>(`/api/crypto/networks?asset=${asset}`) });
-  const [chain, setChain] = useState('');
-  const addr = useQuery({ queryKey: ['depaddr', chain], enabled: !!chain, queryFn: () => get<{ chain: string; address: string }>(`/api/crypto/deposit-address/${chain}`), retry: false });
-  const label = nets.data?.networks.find((n) => n.id === chain)?.label;
+// Buy and sell, shown as a converter between Naira and a coin.
+export function Trade({ go, start, asset }: { go: Go; start: 'buy' | 'sell'; asset: string }) {
+  const qc = useQueryClient(); const key = useKey();
+  const [side, setSide] = useState(start); const [coin, setCoin] = useState(asset); const [amt, setAmt] = useState('');
+  const assets = useQuery({ queryKey: ['assets'], queryFn: () => get<{ assets: { code: string; tradable: boolean }[] }>('/api/assets') });
+  const coins = assets.data?.assets.filter((a) => a.tradable).map((a) => a.code) ?? [coin];
+  const from = side === 'buy' ? 'NGN' : coin, to = side === 'buy' ? coin : 'NGN';
+  const minor = decToInt(amt, decimals(from)), balance = useBalance(from);
+  const q = useMutation({ mutationFn: () => post<Quote>('/api/trades/quote', { side, asset: coin, amount: minor }) });
+  const quote = q.data; const [left, setLeft] = useState(0);
+  useEffect(() => { if (!quote) return; const tick = () => setLeft(Math.max(0, Math.round((new Date(quote.expiresAt).getTime() - Date.now()) / 1000))); tick(); const t = setInterval(tick, 500); return () => clearInterval(t); }, [quote]);
+  const c = useMutation({ mutationFn: () => post<{ reference: string }>('/api/trades', { quoteId: quote!.quoteId, idempotencyKey: key.get() }), onSuccess: (r) => { refresh(qc); go('done:' + r.reference); } });
+  const reset = () => { q.reset(); c.reset(); key.renew(); };
+  const over = !!minor && BigInt(minor) > BigInt(balance);
+  const box = (label: string, code: string, value: React.ReactNode, extra?: React.ReactNode) => (
+    <div className="card !p-4"><div className="flex justify-between text-xs text-neutral-500"><span>{label}</span>{extra}</div>
+      <div className="mt-2 flex items-center justify-between gap-3">{value}{code === 'NGN' ? <span className="flex h-12 items-center gap-2 rounded-full bg-black/5 pl-2 pr-4 font-bold dark:bg-white/10"><Coin code="NGN" size="h-8 w-8 text-sm" />NGN</span> : <CoinPicker value={code} options={coins} set={(v) => { setCoin(v); setAmt(''); reset(); }} />}</div></div>);
   return (
-    <Page title={`Receive ${asset}`} onBack={() => go('markets')}>
-      <Select label="Network" value={chain} onChange={(e) => setChain(e.target.value)}><option value="">Choose the network the sender will use</option>{nets.data?.networks.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</Select>
-      {addr.isPending && chain && <Spin />}
-      {addr.isError && <Err>{errorText(addr.error)}</Err>}
-      {addr.data && (
-        <Card className="flex flex-col gap-3">
-          <div className="flex justify-center"><Coin code={asset} size="h-16 w-16 text-3xl" /></div>
-          <Row k="Network" v={label} strong />
-          <Row k="Confirmations needed" v={nets.data?.networks.find((n) => n.id === chain)?.confirmations} />
-          <p className="break-all rounded-2xl bg-black/5 p-4 font-mono text-sm dark:bg-white/10">{addr.data.address}</p>
-          <CopyButton text={addr.data.address} label="Copy address" />
-          <p role="alert" className="rounded-2xl bg-amber-100 p-3 text-sm text-amber-900">Only send <b>{asset}</b> on <b>{label}</b> to this address. Anything sent on another network or as another coin can’t be recovered. Deposits show up after the network confirms them.</p>
-        </Card>
-      )}
+    <Page title="Convert" onBack={() => go('coin:' + coin)}>
+      <div className="relative flex flex-col gap-2">
+        {box('From', from, <input aria-label="Amount to convert" inputMode="decimal" placeholder="0" value={amt} onChange={(e) => { setAmt(e.target.value.replace(/[^0-9.]/g, '')); reset(); }} className="min-w-0 flex-1 bg-transparent text-3xl font-bold outline-none" />,
+          <span>Balance {fmt(balance, from)} <button className="ml-1 font-bold text-acc" onClick={() => { setAmt(plain(BigInt(balance), from)); reset(); }}>MAX</button></span>)}
+        <button aria-label="Swap direction" onClick={() => { setSide(side === 'buy' ? 'sell' : 'buy'); setAmt(''); reset(); }} className="absolute left-1/2 top-1/2 z-10 grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-black/10 bg-white text-acc shadow-lift dark:border-white/10 dark:bg-panel"><Icon n="swap" className="h-5 w-5 rotate-90" /></button>
+        {box('To', to, <b className="min-w-0 flex-1 break-words text-3xl">{quote ? fmt(quote.receiveAmount, quote.receiveAsset).replace(` ${quote.receiveAsset}`, '') : '0'}</b>)}
+      </div>
+      <Err>{(over && `That is more than your ${from} balance.`) || (q.isError && errorText(q.error))}</Err>
+      {!quote ? <Btn tone="acc" disabled={!minor || minor === '0' || over} busy={q.isPending} onClick={() => q.mutate()}>Get quote</Btn> : <Btn tone="soft" onClick={reset}>Change amount</Btn>}
+      {quote && <Modal title="Your quote" onClose={reset}>
+        <Panel className="flex flex-col gap-3"><Row k="You send" v={fmt(quote.sendAmount, quote.sendAsset)} /><Row k="Our fee" v={fmt(quote.feeAmount, quote.sendAsset)} /><Row k="Rate" v={quote.quotedPrice} /><Row k="You receive" v={fmt(quote.receiveAmount, quote.receiveAsset)} strong /></Panel>
+        <span className="h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/10"><span className="block h-full bg-acc transition-all" style={{ width: `${Math.min(100, (left / 30) * 100)}%` }} /></span>
+        <Note>{left > 0 ? `Price held for ${left}s` : 'This price has expired.'}</Note><Err>{c.isError && errorText(c.error)}</Err>
+        {left > 0 ? <Btn tone="acc" busy={c.isPending} onClick={() => c.mutate()}>Confirm conversion</Btn> : <Btn onClick={() => q.mutate()}>Get a new quote</Btn>}
+      </Modal>}
+    </Page>
+  );
+}
+
+const useNetworks = (asset: string) => useQuery({ queryKey: ['nets', asset], queryFn: () => get<{ networks: { id: string; label: string; confirmations: number }[] }>(`/api/crypto/networks?asset=${asset}`) });
+
+export function Receive({ go, asset }: { go: Go; asset: string }) {
+  const nets = useNetworks(asset); const [chain, setChain] = useState(''); const [copied, setCopied] = useState(false);
+  useEffect(() => { if (!chain && nets.data?.networks.length === 1) setChain(nets.data.networks[0].id); }, [nets.data]);
+  const addr = useQuery({ queryKey: ['depaddr', chain], enabled: !!chain, queryFn: () => get<{ address: string }>(`/api/crypto/deposit-address/${chain}`), retry: false });
+  const net = nets.data?.networks.find((n) => n.id === chain);
+  const copy = () => navigator.clipboard?.writeText(addr.data!.address).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
+  return (
+    <Page title="Receive" onBack={() => go('coin:' + asset)}>
+      <p role="alert" className="rounded-2xl bg-amber-100 p-4 text-sm text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">Only send <b>{asset}</b>{net && <> on <b>{net.label}</b></>} to this address. Anything else will be lost.</p>
+      <div className="flex items-center justify-center gap-2 text-lg font-bold"><Coin code={asset} size="h-9 w-9 text-base" />{asset}</div>
+      <div className="flex flex-wrap justify-center gap-2">{nets.data?.networks.map((n) => <Chip key={n.id} on={chain === n.id} onClick={() => setChain(n.id)}>{n.label}</Chip>)}</div>
+      {!chain && <Note>Choose the network the sender will use.</Note>}
+      {chain && addr.isPending && <Spin />}<Err>{addr.isError && errorText(addr.error)}</Err>
+      {addr.data && <>
+        <div className="card flex flex-col items-center gap-4 !bg-white text-center text-ink"><Qr text={addr.data.address} /><p className="max-w-xs break-all font-mono text-sm">{addr.data.address}</p></div>
+        <div className="flex justify-center gap-8"><Round icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy'} onClick={copy} /><Round icon="send" label="Share" onClick={() => (navigator.share ? navigator.share({ text: `My ${asset} (${net?.label}) address: ${addr.data!.address}` }).catch(() => {}) : copy())} /></div>
+        <Note>Arrives after {net?.confirmations} network confirmations.</Note></>}
+      <Item icon="plus" title="Buy with your Naira balance" sub={`Get ${asset} instantly`} onClick={() => go(`trade:buy:${asset}`)} />
     </Page>
   );
 }
 
 export function SendCrypto({ go, asset }: { go: Go; asset: string }) {
-  const qc = useQueryClient(); const key = useKey();
-  const list = useQuery({ queryKey: ['caddr'], queryFn: () => get<{ addresses: { id: string; asset: string; chainLabel: string; address: string; label: string | null; usable: boolean }[] }>('/api/crypto-addresses') });
-  const [a, setA] = useState(''); const [amt, setAmt] = useState(''); const [code, setCode] = useState(''); const [pin, setPin] = useState('');
-  const units = decToInt(amt, decimals(asset));
-  const limits = useLimits(); const cfee = limits.data?.limits[`crypto_withdrawal.fee.${asset}`], cmin = limits.data?.limits[`crypto_withdrawal.min.${asset}`];
-  useEffect(() => { const id = localStorage.getItem('zv_to_' + asset); if (id && list.data?.addresses.some((x) => x.id === id && x.asset === asset)) setA(id); }, [list.data]);
+  const qc = useQueryClient(); const key = useKey(); const limits = useLimits(); const balance = useBalance(asset); const nets = useNetworks(asset);
+  const list = useQuery({ queryKey: ['caddr'], queryFn: () => get<{ addresses: Addr[] }>('/api/crypto-addresses') });
+  const [to, setTo] = useState(() => ''); const [chain, setChain] = useState(''); const [label, setLabel] = useState('');
+  const [amt, setAmt] = useState(''); const [code, setCode] = useState(''); const [pin, setPin] = useState(''); const [sheet, setSheet] = useState<'' | 'scan' | 'save' | 'confirm'>('');
+  const mine = list.data?.addresses.filter((x) => x.asset === asset) ?? [];
+  const saved = mine.find((x) => x.address === to.trim() && (!chain || x.chain === chain));
+  useEffect(() => { const id = localStorage.getItem('zv_to_' + asset); const hit = mine.find((x) => x.id === id); if (hit && !to) { setTo(hit.address); setChain(hit.chain); } }, [list.data]);
+  useEffect(() => { if (!chain && nets.data?.networks.length) setChain(nets.data.networks[0].id); }, [nets.data]);
+  const units = decToInt(amt, decimals(asset)), fee = BigInt(limits.data?.limits[`crypto_withdrawal.fee.${asset}`] ?? '0'), min = BigInt(limits.data?.limits[`crypto_withdrawal.min.${asset}`] ?? '0');
+  const value = BigInt(units ?? '0'), short = value + fee > BigInt(balance), under = value > 0n && value < min;
+  const save = useMutation({ mutationFn: () => secure('POST', '/api/crypto-addresses', { asset, chain, address: to.trim(), ...(label ? { label } : {}), pin }, true), onSuccess: () => { setPin(''); setSheet(''); qc.invalidateQueries({ queryKey: ['caddr'] }); } });
   const otp = useMutation({ mutationFn: () => post('/api/withdrawals/otp', {}) });
-  const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/crypto-withdrawals', { asset, amount: units, addressId: a, pin, code, idempotencyKey: key.get() }, true), onSuccess: (r) => { localStorage.setItem('zv_to_' + asset, a); refresh(qc); go('done:' + r.reference); } });
-  const chosen = list.data?.addresses.find((x) => x.id === a);
-  if (list.isPending) return <Spin />;
-  if (!list.data?.addresses.filter((x) => x.asset === asset).length) return <Page title={`Send ${asset}`} onBack={() => go('markets')}><Empty icon="wallet" title="Save an address first">Add a wallet address in Settings. New addresses have a short safety waiting period.</Empty><Btn onClick={() => go('settings')}>Open Settings</Btn></Page>;
+  const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/crypto-withdrawals', { asset, amount: units, addressId: saved!.id, pin, code, idempotencyKey: key.get() }, true),
+    onSuccess: (r) => { localStorage.setItem('zv_to_' + asset, saved!.id); refresh(qc); go('done:' + r.reference); } });
+  const field = 'flex items-center gap-2 rounded-2xl bg-black/5 px-4 dark:bg-white/10';
   return (
-    <Page title={`Send ${asset}`} onBack={() => go('markets')}>
-      <Select label="To address" value={a} onChange={(e) => setA(e.target.value)}><option value="">Choose a saved address</option>{list.data.addresses.filter((x) => x.asset === asset).map((x) => <option key={x.id} value={x.id} disabled={!x.usable}>{x.label ?? 'Address'} · {x.chainLabel} · …{x.address.slice(-6)}{x.usable ? '' : ' (waiting period)'}</option>)}</Select>
-      {chosen && <Note>This sends on <b>{chosen.chainLabel}</b>. Confirm the receiver uses the same network.</Note>}
-      <Amount label="Amount to send" unit={asset} value={amt} onChange={(v) => { setAmt(v); key.renew(); }} />
-      {cfee && cmin && <Note>Fee {fmt(cfee, asset)} · Minimum {fmt(cmin, asset)}{units ? ` · Total ${fmt(BigInt(units) + BigInt(cfee), asset)}` : ''}</Note>}
-      <div className="flex gap-2"><div className="flex-1"><Input label="Email code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} /></div>
-        <button onClick={() => otp.mutate()} disabled={otp.isPending} className="mt-6 h-14 rounded-2xl bg-black/5 px-4 font-semibold dark:bg-white/10">{otp.isSuccess ? 'Sent' : 'Send code'}</button></div>
-      <Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
-      <Err>{(otp.isError && errorText(otp.error)) || (w.isError && errorText(w.error))}</Err>
-      <Btn tone="acc" busy={w.isPending} disabled={!a || !units || code.length !== 6 || pin.length < 4} onClick={() => w.mutate()}>Send {units ? fmt(units, asset) : ''}</Btn>
+    <Page title="Send" onBack={() => go('coin:' + asset)}>
+      <div className="flex items-center justify-center gap-2 text-lg font-bold"><Coin code={asset} size="h-9 w-9 text-base" />{asset}</div>
+      <label className="text-sm text-neutral-500">Recipient
+        <span className={`mt-1 ${field}`}><input value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder={`${asset} address`} autoComplete="off" className="h-14 min-w-0 flex-1 bg-transparent font-mono text-sm text-ink outline-none dark:text-white" />
+          <button type="button" aria-label="Paste" onClick={() => navigator.clipboard?.readText().then((t) => setTo(t.trim())).catch(() => {})}><Icon n="copy" /></button>
+          {canScan() && <button type="button" aria-label="Scan QR code" onClick={() => setSheet('scan')}><Icon n="camera" /></button>}</span></label>
+      {!!mine.length && <div className="flex gap-2 overflow-x-auto">{mine.map((x) => <Chip key={x.id} on={saved?.id === x.id} onClick={() => { setTo(x.address); setChain(x.chain); }}>{x.label ?? `…${x.address.slice(-6)}`}</Chip>)}</div>}
+      <div className="text-sm text-neutral-500">Network<div className="mt-1 flex flex-wrap gap-2">{nets.data?.networks.map((n) => <Chip key={n.id} on={chain === n.id} onClick={() => setChain(n.id)}>{n.label}</Chip>)}</div></div>
+      {to.length >= 26 && !saved && <Item tint icon="shield" title="Save this new address" sub="For your safety there is a short wait before first use" onClick={() => setSheet('save')} />}
+      {saved && !saved.usable && <Note>This address is still in its safety waiting period.</Note>}
+      <label className="text-sm text-neutral-500">Amount<span className={`mt-1 ${field}`}><input value={amt} inputMode="decimal" placeholder="0" onChange={(e) => { setAmt(e.target.value.replace(/[^0-9.]/g, '')); key.renew(); }} className="h-20 min-w-0 flex-1 bg-transparent text-3xl font-bold text-ink outline-none dark:text-white" />
+        <button type="button" className="rounded-lg bg-acc/15 px-3 py-1.5 text-xs font-bold text-acc" onClick={() => { setAmt(plain(BigInt(balance) - fee, asset)); key.renew(); }}>MAX</button></span></label>
+      <Note>Available {fmt(balance, asset)} · Fee {fmt(fee, asset)}</Note>
+      <Err>{(short && value > 0n && 'The amount plus the fee is more than your balance.') || (under && `The minimum is ${fmt(min, asset)}.`)}</Err>
+      <Btn tone="acc" disabled={!saved?.usable || !value || short || under} onClick={() => { setPin(''); setSheet('confirm'); otp.mutate(); }}>Continue</Btn>
+      {!list.isPending && !mine.length && !to && <Empty icon="wallet" title="No saved addresses">Paste an address above to save your first one.</Empty>}
+      {sheet === 'scan' && <Scanner onClose={() => setSheet('')} onResult={(v) => { setTo(v); setSheet(''); }} />}
+      {sheet === 'save' && <Modal title="Save address" onClose={() => setSheet('')}><Note>{nets.data?.networks.find((n) => n.id === chain)?.label}: <span className="break-all font-mono">{to}</span></Note>
+        <Input label="Name (optional)" maxLength={40} value={label} onChange={(e) => setLabel(e.target.value)} /><Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
+        <Err>{save.isError && errorText(save.error)}</Err><Btn tone="acc" busy={save.isPending} disabled={pin.length < 4} onClick={() => save.mutate()}>Save address</Btn></Modal>}
+      {sheet === 'confirm' && saved && <Modal title="Confirm send" onClose={() => setSheet('')}><p className="text-center text-3xl font-bold">{fmt(value, asset)}</p>
+        <Panel className="flex flex-col gap-3 text-sm"><Row k="Network" v={saved.chainLabel} /><Row k="To" v={`${saved.address.slice(0, 8)}…${saved.address.slice(-6)}`} /><Row k="Fee" v={fmt(fee, asset)} /><Row k="Total" v={fmt(value + fee, asset)} strong /></Panel>
+        <Input label="Code from your email" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} />
+        <Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
+        <Err>{(otp.isError && errorText(otp.error)) || (w.isError && errorText(w.error))}</Err>
+        <Btn tone="acc" busy={w.isPending} disabled={code.length !== 6 || pin.length < 4} onClick={() => w.mutate()}>Send {fmt(value, asset)}</Btn></Modal>}
     </Page>
   );
 }

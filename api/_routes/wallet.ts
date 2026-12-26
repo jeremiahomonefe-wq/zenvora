@@ -22,7 +22,8 @@ async function me(userId: string) {
   return { id: userId, email: u.email as string, name: u.name as string };
 }
 const dto = (r: any) => ({ reference: r.reference, type: r.type, status: r.status, asset: r.asset ?? 'NGN', amountKobo: String(r.amount), feeKobo: String(r.fee ?? '0'),
-  createdAt: r.ts ?? r.created_at, completedAt: r.completed_at ?? null, ...(r.bank ? { bank: r.bank, last4: r.last4 } : {}) });
+  createdAt: r.ts ?? r.created_at, completedAt: r.completed_at ?? null, ...(r.bank ? { bank: r.bank, last4: r.last4 } : {}),
+  ...(r.meta?.crypto ? { coin: r.meta.crypto, recvAsset: r.meta.recv_asset, recvAmount: r.meta.recv_amount } : {}), ...(r.meta?.direction ? { direction: r.meta.direction } : {}) });
 let bankCache: { at: number; list: { name: string; code: string }[] } | undefined;
 const banks = async () => { if (!bankCache || Date.now() - bankCache.at > 3600_000) bankCache = { at: Date.now(), list: await kora().listBanks() }; return bankCache.list; };
 
@@ -36,13 +37,13 @@ export const walletRoutes: Route[] = [
 
   { method: 'GET', path: '/api/transactions', auth: true, async handle(c) {
     const q = parse(z.object({ type: z.enum(['deposit', 'withdrawal', 'buy', 'sell', 'crypto_deposit', 'crypto_withdrawal', 'reward']).optional(), status: z.string().regex(/^[A-Z_]{4,20}$/).optional(),
-      from: z.string().date().optional(), to: z.string().date().optional(), q: z.string().regex(/^[A-Za-z0-9-]{3,40}$/).optional(), cursor: z.string().max(120).optional(), limit: z.coerce.number().int().min(1).max(50).default(20) }), Object.fromEntries(new URL(c.req.url!, 'http://x').searchParams));
+      from: z.string().date().optional(), to: z.string().date().optional(), q: z.string().regex(/^[A-Za-z0-9-]{3,40}$/).optional(), cursor: z.string().max(120).optional(), asset: z.string().regex(/^[A-Z]{3,6}$/).optional(), limit: z.coerce.number().int().min(1).max(50).default(20) }), Object.fromEntries(new URL(c.req.url!, 'http://x').searchParams));
     let after: [string, string] | null = null;
     if (q.cursor) { const [ts, id] = Buffer.from(q.cursor, 'base64url').toString().split('|'); if (!ts || !id) throw new HttpError(400, 'invalid_cursor'); after = [ts, id]; }
     const sql = db();
     const rows = await sql`select t.reference, t.type, t.status, t.asset, t.amount::text as amount, t.fee::text as fee, t.created_at::text as ts, t.completed_at, t.id::text as id,
-        t.metadata->>'bank' as bank, t.metadata->>'last4' as last4 from transactions t where t.user_id = ${c.userId!}
-      ${q.type ? sql`and t.type = ${q.type}` : sql``} ${q.status ? sql`and t.status = ${q.status}` : sql``}
+        t.metadata->>'bank' as bank, t.metadata->>'last4' as last4, t.metadata as meta from transactions t where t.user_id = ${c.userId!}
+      ${q.asset ? sql`and (t.asset = ${q.asset} or t.metadata->>'crypto' = ${q.asset})` : sql``} ${q.type ? sql`and t.type = ${q.type}` : sql``} ${q.status ? sql`and t.status = ${q.status}` : sql``}
       ${q.from ? sql`and t.created_at >= (${q.from}::date::timestamp at time zone 'Africa/Lagos')` : sql``} ${q.to ? sql`and t.created_at < ((${q.to}::date + 1)::timestamp at time zone 'Africa/Lagos')` : sql``}
       ${q.q ? sql`and t.reference ilike ${q.q + '%'}` : sql``} ${after ? sql`and (t.created_at, t.id) < (${after[0]}::timestamptz, ${after[1]}::uuid)` : sql``}
       order by t.created_at desc, t.id desc limit ${q.limit + 1}`;
@@ -53,7 +54,7 @@ export const walletRoutes: Route[] = [
 
   { method: 'GET', path: '/api/transactions/:reference', auth: true, async handle(c) {
     const sql = db();
-    const find = () => sql`select id, reference, type, status, asset, amount::text as amount, fee::text as fee, created_at::text as created_at, completed_at, last_checked_at, metadata->>'bank' as bank, metadata->>'last4' as last4
+    const find = () => sql`select id, reference, type, status, asset, amount::text as amount, fee::text as fee, created_at::text as created_at, completed_at, last_checked_at, metadata->>'bank' as bank, metadata->>'last4' as last4, metadata as meta
       from transactions where reference = ${c.params!.reference} and user_id = ${c.userId!}`;   // ownership enforced in the query
     let [t] = await find();
     if (!t) throw new HttpError(404, 'not_found');

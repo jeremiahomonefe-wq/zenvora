@@ -8,6 +8,7 @@ import { authenticate } from './_lib/session.js';
 import { openEnvelope, type Opened } from './_lib/channel.js';
 import { log } from './_lib/log.js';
 import { describe } from './_lib/messages.js';
+import { insightRoutes } from './_routes/insights.js';
 import { extraRoutes } from './_routes/extras.js';
 import { adminPageRoutes } from './_routes/adminPages.js';
 import { assertServiceOn } from './_lib/services.js';
@@ -26,7 +27,7 @@ import { adminOpsRoutes } from './_routes/adminOps.js';
 import { closureRoutes } from './_routes/closure.js';
 import { authenticateAdmin } from './_lib/admin.js';
 
-const routes: Route[] = [...systemRoutes, ...authRoutes, ...accountRoutes, ...walletRoutes, ...tradeRoutes, ...kycRoutes, ...cryptoRoutes, ...adminRoutes, ...engagementRoutes, ...adminOpsRoutes, ...closureRoutes, ...adminPageRoutes, ...extraRoutes];
+const routes: Route[] = [...systemRoutes, ...authRoutes, ...accountRoutes, ...walletRoutes, ...tradeRoutes, ...kycRoutes, ...cryptoRoutes, ...adminRoutes, ...engagementRoutes, ...adminOpsRoutes, ...closureRoutes, ...adminPageRoutes, ...extraRoutes, ...insightRoutes];
 
 // One serverless function serves the whole API (1 of the 12 allowed on the free plan).
 export default async function handler(req: VercelRequest, res: VercelResponse) {

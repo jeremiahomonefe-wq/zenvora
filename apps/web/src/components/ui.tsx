@@ -1,4 +1,4 @@
-import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type TextareaHTMLAttributes, type ReactNode } from 'react';
 import { Icon } from './Icon';
 
 export const Page = ({ title, onBack, children }: { title: string; onBack?: () => void; children: ReactNode }) => (
@@ -38,3 +38,42 @@ export const Note = ({ children }: { children: ReactNode }) => <p className="tex
 export const Row = ({ k, v, strong }: { k: string; v: ReactNode; strong?: boolean }) => <div className={`flex justify-between gap-4 ${strong ? 'font-semibold' : ''}`}><span className="text-neutral-500">{k}</span><span className="text-right">{v}</span></div>;
 export const Spin = () => <p className="py-10 text-center text-neutral-500" role="status">Loading…</p>;
 export const digits = (s: string, n: number) => s.replace(/\D/g, '').slice(0, n);
+
+/** Bottom sheet on phones, centred dialog on larger screens. */
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    addEventListener('keydown', key); document.body.style.overflow = 'hidden';
+    return () => { removeEventListener('keydown', key); document.body.style.overflow = ''; };
+  }, []);
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 backdrop-blur-sm md:items-center md:p-6" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[2rem] bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl dark:bg-night md:rounded-[2rem]">
+        <div className="mb-4 flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full bg-black/5 dark:bg-white/10"><Icon n="x" /></button></div>
+        <div className="flex flex-col gap-4">{children}</div>
+      </div>
+    </div>
+  );
+}
+export const Amount = ({ value, onChange, unit = '₦', label }: { value: string; onChange: (v: string) => void; unit?: string; label: string }) => (
+  <label className="card flex flex-col items-center gap-2 !py-7 text-sm text-neutral-500">{label}
+    <span className="flex w-full items-baseline justify-center gap-1 text-ink dark:text-white"><span className="text-3xl font-semibold text-neutral-400">{unit}</span>
+      <input aria-label={label} inputMode="decimal" autoComplete="off" placeholder="0" value={value} onChange={(e) => onChange(e.target.value.replace(/[^0-9.,]/g, ''))} style={{ width: `${Math.max(1, value.length) + 0.5}ch` }} className="max-w-[80%] bg-transparent text-5xl font-bold tracking-tight outline-none" /></span>
+  </label>
+);
+
+const COIN: Record<string, [string, string]> = { USDT: ['#26a17b', '₮'], USDC: ['#2775ca', '$'], BTC: ['#f7931a', '₿'], NGN: ['#0a6d60', '₦'] };
+export const Coin = ({ code, size = 'h-12 w-12 text-xl' }: { code: string; size?: string }) => <span aria-hidden className={`grid flex-none place-items-center rounded-full font-bold text-white ${size}`} style={{ background: COIN[code]?.[0] ?? '#555' }}>{COIN[code]?.[1] ?? code[0]}</span>;
+export const Hero = ({ children }: { children: ReactNode }) => <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#0f5e53] via-[#0a2f2a] to-[#050807] p-6 text-white shadow-lift">{children}</div>;
+export const Segmented = ({ value, set, options }: { value: string; set: (v: string) => void; options: [string, string][] }) => (
+  <div className="grid auto-cols-fr grid-flow-col gap-1 rounded-full bg-black/5 p-1 dark:bg-white/10">{options.map(([k, v]) => <button type="button" key={k} onClick={() => set(k)} aria-pressed={value === k} className={`h-11 rounded-full text-sm font-semibold transition ${value === k ? 'bg-white text-ink shadow dark:bg-neutral-100' : 'text-neutral-500'}`}>{v}</button>)}</div>
+);
+export const Empty = ({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) => (
+  <Card className="flex flex-col items-center gap-2 !py-8 text-center"><span className="grid h-14 w-14 place-items-center rounded-full bg-acc/10 text-acc"><Icon n={icon} className="h-6 w-6" /></span><b>{title}</b>{children && <Note>{children}</Note>}</Card>
+);
+export const TextArea = (p: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className="w-full rounded-2xl border border-black/15 bg-transparent p-4 text-base font-normal outline-none focus-visible:ring-2 focus-visible:ring-acc dark:border-white/20" />;
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return <Btn tone="soft" onClick={() => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 2000); })}><Icon n={done ? 'check' : 'copy'} />{done ? 'Copied' : label}</Btn>;
+}

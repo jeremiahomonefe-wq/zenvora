@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Btn, Card, Err, Input, Note, Page, Row, Select, Spin } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { Btn, Card, Coin, CopyButton, Empty, Hero, Segmented, TextArea, Err, Input, Note, Page, Row, Select, Spin } from '../components/ui';
 import { del, download, errorText, get, post, put } from '../lib/api';
 import { decToInt, fmt, lagos } from '../lib/format';
 
@@ -20,9 +21,10 @@ export function Notifications({ go }: { go: Go }) {
       <Card className="flex items-center justify-between gap-3"><span><b>Email me about transactions</b><br /><small className="text-neutral-500">{prefs.data?.note}</small></span>
         <input type="checkbox" aria-label="Email me about transactions" className="h-6 w-6 accent-acc" checked={prefs.data?.emailTransactions ?? true} onChange={(e) => setPref.mutate(e.target.checked)} /></Card>
       {q.data?.pages[0].unread ? <Btn tone="soft" onClick={() => readAll.mutate()}>Mark all as read</Btn> : null}
-      {q.isPending ? <Spin /> : !items.length ? <Card><Note>Nothing yet. Deposits, trades, withdrawals and security alerts will show up here.</Note></Card> : (
-        <Card><div className="divide-y divide-black/10 dark:divide-white/10">{items.map((n) => <button key={n.id} onClick={() => open(n)} className="flex w-full gap-3 py-3 text-left">
-          <span className={`mt-2 h-2.5 w-2.5 flex-none rounded-full ${n.read ? 'bg-transparent' : 'bg-acc'}`} /><span className="min-w-0 flex-1"><b className="block">{n.title}</b><span className="text-sm">{n.body}</span><br /><small className="text-neutral-500">{lagos(n.createdAt)}</small></span></button>)}</div></Card>)}
+      {q.isPending ? <Spin /> : q.isError ? <Err>{errorText(q.error)}</Err> : !items.length ? <Empty icon="bell" title="You’re all caught up">Deposits, trades, withdrawals and security alerts show up here.</Empty> :
+        items.map((n) => <button key={n.id} onClick={() => open(n)} className={`card flex gap-3 text-left ${n.read ? '' : '!border-acc/40'}`}>
+          <span className="grid h-11 w-11 flex-none place-items-center rounded-2xl bg-acc/10 text-acc"><Icon n={({ security: 'shield', support: 'help', price_alert: 'clock', reward: 'plus', transaction: 'swap' } as Record<string, string>)[n.kind] ?? 'bell'} /></span>
+          <span className="min-w-0 flex-1"><b className="block">{n.title}</b><span className="block text-sm">{n.body}</span><small className="text-neutral-500">{lagos(n.createdAt)}</small></span>{!n.read && <span aria-label="Unread" className="mt-2 h-2.5 w-2.5 flex-none rounded-full bg-acc" />}</button>)}
       {q.hasNextPage && <Btn tone="soft" busy={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>Load more</Btn>}
     </Page>
   );
@@ -34,15 +36,16 @@ export function Rewards({ go }: { go: Go }) {
   return (
     <Page title="Rewards" onBack={() => go('home')}>
       {r.isPending ? <Spin /> : r.data && (<>
-        <div className="rounded-[1.75rem] bg-gradient-to-br from-[#1d2726] to-[#060808] p-6 text-white shadow-lift"><p className="text-white/60">Level {r.data.level} · {r.data.levelName}</p><p className="text-4xl font-bold tracking-tight">{r.data.points} points</p>
-          <p className="mt-2 text-sm text-white/60">{r.data.nextLevel ? `${r.data.nextLevel.remaining} more points to reach ${r.data.nextLevel.name}` : 'You’re at the top level.'}</p></div>
+        <Hero><p className="text-white/70">Level {r.data.level} · {r.data.levelName}</p><p className="text-5xl font-bold tracking-tight">{r.data.points}<span className="ml-2 text-lg font-semibold text-white/60">points</span></p>
+          <div className="mt-4 flex gap-1.5">{[1, 2, 3, 4, 5].map((l) => <span key={l} className={`h-2 flex-1 rounded-full ${l <= r.data!.level ? 'bg-[#2fd1b9]' : 'bg-white/15'}`} />)}</div>
+          <p className="mt-2 text-sm text-white/70">{r.data.nextLevel ? `${r.data.nextLevel.remaining} more points to reach ${r.data.nextLevel.name}` : 'You’re at the top level.'}</p></Hero>
         <Note>{r.data.rule}</Note>
         {!!r.data.history.length && <Card><div className="flex flex-col gap-2">{r.data.history.slice(0, 8).map((h, i) => <Row key={i} k={lagos(h.at)} v={`${Number(h.points) > 0 ? '+' : ''}${h.points} ${h.reason === 'reversal' ? '(reversed trade)' : ''}`} />)}</div></Card>}</>)}
       <h2 className="mt-2 text-xl font-bold">Invite friends</h2>
       {ref.data && (<Card className="flex flex-col gap-3">
         {ref.data.enabled ? <Note>Earn {fmt(ref.data.bonusKobo!, 'NGN')} when a friend signs up, verifies their identity and completes {fmt(ref.data.minVolumeKobo, 'NGN')} in trades.</Note> : <Note>Referral rewards are not switched on yet. You can still share your link.</Note>}
         <p className="break-all rounded-2xl bg-black/5 p-3 font-mono text-sm dark:bg-white/10">{ref.data.link}</p>
-        <Btn tone="soft" onClick={() => navigator.clipboard?.writeText(ref.data!.link)}>Copy invite link</Btn>
+        <CopyButton text={ref.data.link} label="Copy invite link" />
         {ref.data.referrals.map((f, i) => <Row key={i} k={f.who} v={f.status} />)}</Card>)}
     </Page>
   );
@@ -58,13 +61,14 @@ export function Alerts({ go }: { go: Go }) {
   const rm = useMutation({ mutationFn: (id: string) => del(`/api/price-alerts/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ['alerts'] }) });
   return (
     <Page title="Price alerts" onBack={() => go('home')}>
-      <Select label="Coin" value={coin} onChange={(e) => setCoin(e.target.value)}>{coins.data?.assets.filter((a) => a.tradable).map((a) => <option key={a.code}>{a.code}</option>)}</Select>
-      <Card><Row k={`${coin} now`} v={now.data?.prices.find((x: any) => x.asset === coin) ? <b>{fmt(now.data.prices.find((x: any) => x.asset === coin)!.priceKobo, 'NGN')}</b> : '…'} /></Card>
+      <Segmented value={coin} set={setCoin} options={(coins.data?.assets.filter((a) => a.tradable) ?? []).map((a) => [a.code, a.code])} />
+      <Card className="flex items-center gap-3"><Coin code={coin} /><span className="flex-1"><Note>{coin} price now</Note><b className="text-2xl">{now.data?.prices.find((x) => x.asset === coin) ? fmt(now.data.prices.find((x) => x.asset === coin)!.priceKobo, 'NGN') : '—'}</b></span></Card>
       <Card className="flex flex-col gap-3"><b>New alert</b>
-        <Select label={`Tell me when ${coin} goes`} value={dir} onChange={(e) => setDir(e.target.value as 'above' | 'below')}><option value="above">Above</option><option value="below">Below</option></Select>
+        <Segmented value={dir} set={(v) => setDir(v as 'above' | 'below')} options={[['above', 'Goes above'], ['below', 'Goes below']]} />
         <Input label="Price (₦)" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
         <Err>{add.isError && errorText(add.error)}</Err><Btn tone="acc" busy={add.isPending} disabled={!kobo || kobo === '0'} onClick={() => add.mutate()}>Create alert</Btn>
         <Note>Alerts are checked whenever prices refresh and arrive in your notifications and by email.</Note></Card>
+      {list.data && !list.data.alerts.length && <Empty icon="clock" title="No alerts yet">Create one and we’ll watch the price for you.</Empty>}
       {list.data?.alerts.map((a) => <Card key={a.id} className="flex items-center justify-between"><span><b>{(a as any).asset} {a.direction === 'above' ? 'above' : 'below'} {fmt(a.target, 'NGN')}</b><br /><small className="text-neutral-500">{a.status === 'triggered' ? `Triggered at ${fmt(a.triggered!, 'NGN')}` : 'Watching'}</small></span>
         {a.status === 'active' && <button onClick={() => rm.mutate(a.id)} className="rounded-full px-3 py-2 text-sm font-semibold text-red-600">Delete</button>}</Card>)}
     </Page>
@@ -79,8 +83,11 @@ export function Statements({ go }: { go: Go }) {
   const run = async (f: 'pdf' | 'csv') => { setBusy(f); setErr(''); try { await download(`/api/statements?asset=${asset}&from=${from}&to=${to}&format=${f}`, `zenvora-statement-${asset}-${from}_${to}.${f}`); } catch (e) { setErr(errorText(e)); } finally { setBusy(''); } };
   return (
     <Page title="Statements" onBack={() => go('settings')}>
+      <Card className="flex flex-col gap-3">
       <Select label="Wallet" value={asset} onChange={(e) => setAsset(e.target.value)}><option value="NGN">Naira</option>{coins.data?.assets.map((a) => <option key={a.code} value={a.code}>{a.name} ({a.code})</option>)}</Select>
       <div className="grid grid-cols-2 gap-2"><Input label="From" type="date" max={to} value={from} onChange={(e) => setFrom(e.target.value)} /><Input label="To" type="date" min={from} max={today} value={to} onChange={(e) => setTo(e.target.value)} /></div>
+      <div className="flex gap-2">{([[7, '7 days'], [30, '30 days'], [90, '3 months'], [365, '1 year']] as const).map(([n, l]) => <button key={n} onClick={() => { setTo(today); setFrom(new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)); }} className="h-9 flex-1 rounded-full bg-black/5 text-xs font-semibold dark:bg-white/10">{l}</button>)}</div>
+      </Card>
       <Note>Up to 12 months. Times are shown in Nigerian time (WAT).</Note>
       <Err>{err || (days > 365 && 'Choose a period of up to 12 months.') || (days < 0 && 'The end date must be after the start date.')}</Err>
       <div className="grid grid-cols-2 gap-2"><Btn tone="acc" busy={busy === 'pdf'} disabled={days < 0 || days > 365} onClick={() => run('pdf')}>Download PDF</Btn><Btn tone="soft" busy={busy === 'csv'} disabled={days < 0 || days > 365} onClick={() => run('csv')}>Download CSV</Btn></div>
@@ -100,11 +107,11 @@ function SupportList({ go }: { go: Go }) {
       {!open ? <Btn tone="acc" onClick={() => setOpen(true)}>Start a conversation</Btn> : (
         <Card className="flex flex-col gap-3"><Select label="Topic" value={cat} onChange={(e) => setCat(e.target.value)}>{['payments', 'withdrawals', 'trading', 'account', 'verification', 'other'].map((c) => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}</Select>
           <Input label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={120} />
-          <label className="flex flex-col gap-1.5 text-sm font-medium">Message<textarea value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={2000} rows={5} className="w-full rounded-2xl border border-black/15 bg-transparent p-4 text-base font-normal outline-none focus-visible:ring-2 focus-visible:ring-acc dark:border-white/20" /></label>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">Message<TextArea value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={2000} rows={5} /></label>
           <Note>Never share your PIN, password or email codes. We will never ask for them.</Note><Err>{create.isError && errorText(create.error)}</Err>
           <Btn tone="acc" busy={create.isPending} disabled={subject.trim().length < 3 || !msg.trim()} onClick={() => create.mutate()}>Send</Btn></Card>)}
       {list.isPending ? <Spin /> : list.data?.conversations.map((c) => <button key={c.id} onClick={() => go('support:' + c.id)} className="card text-left"><div className="flex justify-between gap-2"><b>{c.subject}</b><small className="rounded-full bg-black/5 px-2 py-0.5 capitalize dark:bg-white/10">{c.status}</small></div><Note>{c.last_body?.slice(0, 90)}</Note></button>)}
-      {list.data && !list.data.conversations.length && !open && <Note>No conversations yet.</Note>}
+      {list.isError && <Err>{errorText(list.error)}</Err>}{list.data && !list.data.conversations.length && !open && <Empty icon="help" title="How can we help?">Start a conversation and our team will reply here.</Empty>}
     </Page>
   );
 }
@@ -116,7 +123,7 @@ function Thread({ id, go }: { id: string; go: Go }) {
   return (
     <Page title={t.data?.subject ?? 'Support'} onBack={() => go('support')}>
       <div className="flex flex-col gap-2">{t.data?.messages.map((m, i) => <div key={i} className={`max-w-[85%] rounded-3xl px-4 py-3 ${m.from === 'user' ? 'self-end bg-acc text-white' : 'self-start bg-black/5 dark:bg-white/10'}`}><p className="whitespace-pre-wrap break-words">{m.body}</p><small className="opacity-70">{m.from === 'admin' ? 'Zenvora support · ' : ''}{lagos(m.at)}</small></div>)}</div>
-      {t.data?.status === 'closed' ? <Note>This conversation is closed.</Note> : (<><textarea aria-label="Reply" value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} rows={3} className="w-full rounded-2xl border border-black/15 bg-transparent p-4 outline-none focus-visible:ring-2 focus-visible:ring-acc dark:border-white/20" />
+      {t.data?.status === 'closed' ? <Note>This conversation is closed.</Note> : (<><TextArea aria-label="Reply" value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} rows={3} />
         <Err>{send.isError && errorText(send.error)}</Err><Btn tone="acc" busy={send.isPending} disabled={!text.trim()} onClick={() => send.mutate()}>Send</Btn></>)}
     </Page>
   );

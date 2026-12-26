@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Btn, Card, digits, Err, Input, Note, Page, Row, Select, Spin } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { SetupModal } from '../components/Setup';
+import { Amount, Btn, Card, Coin, CopyButton, Empty, Segmented, digits, Err, Input, Note, Page, Row, Select, Spin } from '../components/ui';
 import { errorText, get, post, secure } from '../lib/api';
-import { decToInt, decimals, fmt, uuid } from '../lib/format';
+import { decToInt, decimals, fmt, lagos, uuid } from '../lib/format';
 
 type Go = (v: string) => void;
 const useKey = () => { const k = useRef(uuid()); return { get: () => k.current, renew: () => { k.current = uuid(); } }; };
@@ -12,14 +14,14 @@ export function TopUp({ go }: { go: Go }) {
   const [amt, setAmt] = useState(''); const key = useKey();
   const kobo = decToInt(amt, 2);
   const m = useMutation({ mutationFn: () => post<{ checkoutUrl: string }>('/api/deposits', { amountKobo: kobo }, { 'Idempotency-Key': key.get() }), onSuccess: (r) => { window.location.href = r.checkoutUrl; } });
+  const pick = (v: string) => { setAmt(v); key.renew(); m.reset(); };
   return (
-    <Page title="Top up balance" onBack={() => go('home')}>
-      <Input label="Amount (₦)" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="5,000" />
-      <div className="flex flex-wrap gap-2">{['5000', '10000', '50000', '100000'].map((v) => <button key={v} onClick={() => setAmt(v)} className="h-11 flex-1 rounded-full bg-black/5 font-semibold dark:bg-white/10">{fmt(BigInt(v) * 100n, 'NGN').replace('.00', '')}</button>)}</div>
-      <Card><Row k="You’ll pay" v={kobo ? fmt(kobo, 'NGN') : '—'} strong /></Card>
+    <Page title="Top up" onBack={() => go('home')}>
+      <Amount label="How much are you adding?" value={amt} onChange={pick} />
+      <div className="grid grid-cols-4 gap-2">{['5000', '10000', '50000', '100000'].map((v) => <button key={v} onClick={() => pick(v)} className={`h-11 rounded-full text-sm font-semibold ${amt === v ? 'bg-acc text-white' : 'bg-black/5 dark:bg-white/10'}`}>₦{Number(v) / 1000}k</button>)}</div>
+      <Card className="flex items-center gap-3"><span className="grid h-11 w-11 flex-none place-items-center rounded-full bg-acc/10 text-acc"><Icon n="shield" /></span><Note>You pay on our payment partner’s secure page. Your balance updates once the payment is confirmed.</Note></Card>
       <Err>{m.isError && errorText(m.error)}</Err>
-      <Btn tone="acc" disabled={!kobo || kobo === '0'} busy={m.isPending} onClick={() => m.mutate()}>Continue to payment</Btn>
-      <Note>You’ll pay on our payment partner’s secure page. Your balance updates only after the payment is confirmed.</Note>
+      <Btn tone="acc" disabled={!kobo || kobo === '0'} busy={m.isPending} onClick={() => m.mutate()}>{kobo && kobo !== '0' ? `Pay ${fmt(kobo, 'NGN')}` : 'Enter an amount'}</Btn>
     </Page>
   );
 }
@@ -35,8 +37,8 @@ export function Trade({ go, start, asset }: { go: Go; start: 'buy' | 'sell'; ass
   const c = useMutation({ mutationFn: () => post<{ reference: string }>('/api/trades', { quoteId: quote!.quoteId, idempotencyKey: key.get() }), onSuccess: (r) => { refresh(qc); go('order:' + r.reference); } });
   return (
     <Page title={side === 'buy' ? `Buy ${asset}` : `Sell ${asset}`} onBack={() => go('markets')}>
-      <div className="grid grid-cols-2 gap-2 rounded-full bg-black/5 p-1 dark:bg-white/10">{(['buy', 'sell'] as const).map((s) => <button key={s} onClick={() => { setSide(s); setAmt(''); q.reset(); key.renew(); }} className={`h-11 rounded-full font-semibold capitalize ${side === s ? 'bg-ink text-white dark:bg-white dark:text-ink' : ''}`}>{s}</button>)}</div>
-      <Input label={side === 'buy' ? 'You pay (₦)' : `You sell (${asset})`} inputMode="decimal" value={amt} onChange={(e) => { setAmt(e.target.value); q.reset(); }} />
+      <Segmented value={side} set={(s) => { setSide(s as 'buy' | 'sell'); setAmt(''); q.reset(); c.reset(); key.renew(); }} options={[['buy', 'Buy'], ['sell', 'Sell']]} />
+      <Amount label={side === 'buy' ? 'You pay' : 'You sell'} unit={side === 'buy' ? '₦' : asset} value={amt} onChange={(v) => { setAmt(v); q.reset(); key.renew(); }} />
       {!quote && <Btn tone="acc" disabled={!minor || minor === '0'} busy={q.isPending} onClick={() => q.mutate()}>See price</Btn>}
       <Err>{(q.isError && errorText(q.error)) || (c.isError && errorText(c.error))}</Err>
       {quote && (
@@ -57,23 +59,34 @@ type Quote = { quoteId: string; sendAsset: string; sendAmount: string; feeAmount
 export function Withdraw({ go }: { go: Go }) {
   const qc = useQueryClient(); const key = useKey();
   const accts = useQuery({ queryKey: ['payout'], queryFn: () => get<{ accounts: { id: string; bankName: string; last4: string; accountName: string; usable: boolean; activeFrom: string }[] }>('/api/payout-accounts') });
+  const wallet = useQuery({ queryKey: ['wallet'], queryFn: () => get<{ balances: { asset: string; availableMinor: string }[] }>('/api/wallet') });
   const [acct, setAcct] = useState(''); const [amt, setAmt] = useState(''); const [code, setCode] = useState(''); const [pin, setPin] = useState('');
-  const kobo = decToInt(amt, 2);
+  const [step, setStep] = useState<1 | 2>(1); const [setup, setSetup] = useState(false);
+  const kobo = decToInt(amt, 2), available = wallet.data?.balances.find((b) => b.asset === 'NGN')?.availableMinor ?? '0';
+  const over = !!kobo && BigInt(kobo) > BigInt(available);
   const otp = useMutation({ mutationFn: () => post('/api/withdrawals/otp', {}) });
   const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/withdrawals', { amountKobo: kobo, payoutAccountId: acct, pin, code, idempotencyKey: key.get() }, true), onSuccess: (r) => { refresh(qc); go('order:' + r.reference); } });
-  const usable = accts.data?.accounts.filter((a) => a.usable) ?? [];
+  const chosen = accts.data?.accounts.find((a) => a.id === acct);
   if (accts.isPending) return <Spin />;
-  if (!accts.data?.accounts.length) return <Page title="Withdraw" onBack={() => go('home')}><Card><b>Add a bank account first</b><Note>You can add one in Settings once your identity is verified. New accounts have a short safety waiting period.</Note></Card><Btn onClick={() => go('settings')}>Open Settings</Btn></Page>;
+  if (accts.isError) return <Page title="Withdraw" onBack={() => go('home')}><Err>{errorText(accts.error)}</Err></Page>;
+  if (!accts.data.accounts.length) return <Page title="Withdraw" onBack={() => go('home')}><Card className="text-center"><b>No bank account yet</b><Note>Finish setting up your account to add one.</Note></Card><Btn tone="acc" onClick={() => setSetup(true)}>Set up now</Btn>{setup && <SetupModal onClose={() => setSetup(false)} />}</Page>;
   return (
-    <Page title="Withdraw to bank" onBack={() => go('home')}>
-      <Select label="To account" value={acct} onChange={(e) => setAcct(e.target.value)}><option value="">Choose an account</option>{accts.data.accounts.map((a) => <option key={a.id} value={a.id} disabled={!a.usable}>{a.bankName} ••{a.last4}{a.usable ? '' : ' (waiting period)'}</option>)}</Select>
-      {!usable.length && <Note>Your new account becomes usable after its safety waiting period.</Note>}
-      <Input label="Amount (₦)" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} />
-      <div className="flex gap-2"><div className="flex-1"><Input label="Email code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} /></div>
-        <button onClick={() => otp.mutate()} disabled={otp.isPending} className="mt-6 h-14 rounded-2xl bg-black/5 px-4 font-semibold dark:bg-white/10">{otp.isSuccess ? 'Sent' : 'Send code'}</button></div>
-      <Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
+    <Page title={step === 1 ? 'Withdraw' : 'Confirm withdrawal'} onBack={() => (step === 2 ? setStep(1) : go('home'))}>
+      {step === 1 ? (<>
+        <Amount label={`Available ${fmt(available, 'NGN')}`} value={amt} onChange={(v) => { setAmt(v); key.renew(); }} />
+        <Err>{over && 'That is more than your available balance.'}</Err>
+        <p className="text-sm font-semibold">Send to</p>
+        {accts.data.accounts.map((a) => <button key={a.id} disabled={!a.usable} onClick={() => { setAcct(a.id); key.renew(); }} aria-pressed={acct === a.id} className={`card flex items-center gap-3 text-left disabled:opacity-50 ${acct === a.id ? '!border-acc ring-1 ring-acc' : ''}`}>
+          <span className="grid h-11 w-11 flex-none place-items-center rounded-full bg-black/5 dark:bg-white/10"><Icon n="bank" /></span><span className="min-w-0 flex-1"><b className="block">{a.bankName} ••{a.last4}</b><small className="text-neutral-500">{a.usable ? a.accountName : `Ready ${lagos(a.activeFrom)}`}</small></span>{acct === a.id && <Icon n="check" className="h-5 w-5 text-acc" />}</button>)}
+        <Btn tone="acc" busy={otp.isPending} disabled={!acct || !kobo || kobo === '0' || over} onClick={() => otp.mutate(undefined, { onSuccess: () => setStep(2) })}>Continue</Btn>
+      </>) : (<>
+        <Card className="flex flex-col gap-3"><Row k="Amount" v={fmt(kobo!, 'NGN')} strong /><Row k="To" v={`${chosen?.bankName} ••${chosen?.last4}`} /><Row k="Name" v={chosen?.accountName} /><Note>Any withdrawal fee is added on top of the amount.</Note></Card>
+        <Input label="Code from your email" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} />
+        <button onClick={() => otp.mutate()} disabled={otp.isPending} className="self-start text-sm font-semibold text-acc">Send a new code</button>
+        <Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
+        <Btn tone="acc" busy={w.isPending} disabled={code.length !== 6 || pin.length < 4} onClick={() => w.mutate()}>Withdraw {fmt(kobo!, 'NGN')}</Btn>
+      </>)}
       <Err>{(otp.isError && errorText(otp.error)) || (w.isError && errorText(w.error))}</Err>
-      <Btn tone="acc" busy={w.isPending} disabled={!acct || !kobo || code.length !== 6 || pin.length < 4} onClick={() => w.mutate()}>Withdraw {kobo ? fmt(kobo, 'NGN') : ''}</Btn>
     </Page>
   );
 }
@@ -90,10 +103,11 @@ export function Receive({ go, asset }: { go: Go; asset: string }) {
       {addr.isError && <Err>{errorText(addr.error)}</Err>}
       {addr.data && (
         <Card className="flex flex-col gap-3">
+          <div className="flex justify-center"><Coin code={asset} size="h-16 w-16 text-3xl" /></div>
           <Row k="Network" v={label} strong />
           <Row k="Confirmations needed" v={nets.data?.networks.find((n) => n.id === chain)?.confirmations} />
           <p className="break-all rounded-2xl bg-black/5 p-4 font-mono text-sm dark:bg-white/10">{addr.data.address}</p>
-          <Btn tone="soft" onClick={() => navigator.clipboard?.writeText(addr.data!.address)}>Copy address</Btn>
+          <CopyButton text={addr.data.address} label="Copy address" />
           <p role="alert" className="rounded-2xl bg-amber-100 p-3 text-sm text-amber-900">Only send <b>{asset}</b> on <b>{label}</b> to this address. Anything sent on another network or as another coin can’t be recovered. Deposits show up after the network confirms them.</p>
         </Card>
       )}
@@ -110,12 +124,12 @@ export function SendCrypto({ go, asset }: { go: Go; asset: string }) {
   const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/crypto-withdrawals', { asset, amount: units, addressId: a, pin, code, idempotencyKey: key.get() }, true), onSuccess: (r) => { refresh(qc); go('order:' + r.reference); } });
   const chosen = list.data?.addresses.find((x) => x.id === a);
   if (list.isPending) return <Spin />;
-  if (!list.data?.addresses.filter((x) => x.asset === asset).length) return <Page title={`Send ${asset}`} onBack={() => go('markets')}><Card><b>Save an address first</b><Note>Add a wallet address in Settings. New addresses have a short safety waiting period.</Note></Card><Btn onClick={() => go('settings')}>Open Settings</Btn></Page>;
+  if (!list.data?.addresses.filter((x) => x.asset === asset).length) return <Page title={`Send ${asset}`} onBack={() => go('markets')}><Empty icon="wallet" title="Save an address first">Add a wallet address in Settings. New addresses have a short safety waiting period.</Empty><Btn onClick={() => go('settings')}>Open Settings</Btn></Page>;
   return (
     <Page title={`Send ${asset}`} onBack={() => go('markets')}>
       <Select label="To address" value={a} onChange={(e) => setA(e.target.value)}><option value="">Choose a saved address</option>{list.data.addresses.filter((x) => x.asset === asset).map((x) => <option key={x.id} value={x.id} disabled={!x.usable}>{x.label ?? 'Address'} · {x.chainLabel} · …{x.address.slice(-6)}{x.usable ? '' : ' (waiting period)'}</option>)}</Select>
       {chosen && <Note>This sends on <b>{chosen.chainLabel}</b>. Confirm the receiver uses the same network.</Note>}
-      <Input label={`Amount (${asset})`} inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} />
+      <Amount label="Amount to send" unit={asset} value={amt} onChange={(v) => { setAmt(v); key.renew(); }} />
       <div className="flex gap-2"><div className="flex-1"><Input label="Email code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} /></div>
         <button onClick={() => otp.mutate()} disabled={otp.isPending} className="mt-6 h-14 rounded-2xl bg-black/5 px-4 font-semibold dark:bg-white/10">{otp.isSuccess ? 'Sent' : 'Send code'}</button></div>
       <Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />

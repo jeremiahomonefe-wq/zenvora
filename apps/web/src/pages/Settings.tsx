@@ -1,70 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Btn, Card, digits, Err, Input, Note, Page, Select } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { Banks, IdentityForm, PinForm, UsernameForm, useMe, type Me } from '../components/Setup';
+import { Btn, Card, digits, Err, Input, Modal, Note, Page, Select, Spin } from '../components/ui';
 import { errorText, get, logout, post, secure } from '../lib/api';
 import { lagos } from '../lib/format';
-
-type Me = { email: string; username: string | null; kycStatus: string; pinSet: boolean; payoutRestrictedUntil: string | null };
-
-function Pin({ me }: { me: Me }) {
-  const qc = useQueryClient(); const [password, setPassword] = useState(''); const [pin, setPin] = useState(''); const [cur, setCur] = useState('');
-  const m = useMutation({ mutationFn: () => secure('POST', '/api/security/pin', { password, pin, ...(me.pinSet ? { currentPin: cur } : {}) }, true), onSuccess: () => { setPassword(''); setPin(''); setCur(''); qc.invalidateQueries({ queryKey: ['me'] }); } });
-  return (
-    <Card className="flex flex-col gap-3"><b>{me.pinSet ? 'Change transaction PIN' : 'Create your transaction PIN'}</b>
-      {me.pinSet && <Input label="Current PIN" type="password" inputMode="numeric" autoComplete="off" value={cur} onChange={(e) => setCur(digits(e.target.value, 6))} />}
-      <Input label="New PIN (4–6 digits)" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
-      <Input label="Account password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-      {me.pinSet && <Note>Changing your PIN pauses withdrawals for 24 hours.</Note>}
-      <Err>{m.isError && errorText(m.error)}</Err>{m.isSuccess && <p role="status" className="text-sm text-acc">PIN saved.</p>}
-      <Btn tone="acc" busy={m.isPending} disabled={password.length < 10 || pin.length < 4 || (me.pinSet && cur.length < 4)} onClick={() => m.mutate()}>{me.pinSet ? 'Change PIN' : 'Create PIN'}</Btn></Card>
-  );
-}
-
-// Shrinks the photo in the browser (max 480px) so it uploads fast on mobile data. Returns JPEG base64 without the data: prefix.
-async function toSelfie(file: File): Promise<string> {
-  const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 480 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.82).split(',')[1];
-}
-function Kyc({ me }: { me: Me }) {
-  const qc = useQueryClient(); const [bvn, setBvn] = useState(''); const [selfie, setSelfie] = useState(''); const [prep, setPrep] = useState(''); const [pe, setPe] = useState('');
-  const m = useMutation({ mutationFn: () => secure('POST', '/api/kyc/bvn', { bvn, selfie }, true), onSuccess: () => { setBvn(''); setSelfie(''); qc.invalidateQueries({ queryKey: ['me'] }); } });
-  const pick = async (f?: File) => { setPe(''); if (!f) return; try { const b64 = await toSelfie(f); setSelfie(b64); setPrep('data:image/jpeg;base64,' + b64); } catch { setPe('We could not read that photo. Please try again.'); } };
-  if (me.kycStatus === 'verified') return <Card><b>Identity verified</b><Note>Your face and BVN match. You can now add bank accounts and withdraw.</Note></Card>;
-  return (
-    <Card className="flex flex-col gap-3"><b>Verify your identity</b>
-      <Note>Enter your BVN and take a clear selfie. We compare it with the photo on your BVN record. Face the camera in good light, with no hat or sunglasses. We use the photo only for this check and do not keep it.</Note>
-      <Input label="BVN" inputMode="numeric" autoComplete="off" value={bvn} onChange={(e) => setBvn(digits(e.target.value, 11))} />
-      <label className="flex flex-col gap-1.5 text-sm font-medium">Selfie
-        <input type="file" accept="image/*" capture="user" onChange={(e) => pick(e.target.files?.[0])} className="block w-full rounded-2xl border border-black/15 p-3 text-base font-normal file:mr-3 file:rounded-full file:border-0 file:bg-ink file:px-4 file:py-2 file:font-semibold file:text-white dark:border-white/20" /></label>
-      {prep && <img src={prep} alt="Your selfie preview" className="mx-auto h-40 w-40 rounded-3xl object-cover" />}
-      <Err>{pe || (m.isError && errorText(m.error))}</Err>
-      <Btn tone="acc" busy={m.isPending} disabled={bvn.length !== 11 || !selfie} onClick={() => m.mutate()}>Verify</Btn></Card>
-  );
-}
-
-function Banks({ me }: { me: Me }) {
-  const qc = useQueryClient();
-  const list = useQuery({ queryKey: ['payout'], queryFn: () => get<{ accounts: { id: string; bankName: string; last4: string; accountName: string; activeFrom: string; usable: boolean }[] }>('/api/payout-accounts') });
-  const banks = useQuery({ queryKey: ['banks'], enabled: me.kycStatus === 'verified', queryFn: () => get<{ banks: { name: string; code: string }[] }>('/api/banks'), staleTime: 3600_000 });
-  const [bank, setBank] = useState(''); const [acct, setAcct] = useState(''); const [pin, setPin] = useState('');
-  const add = useMutation({ mutationFn: () => secure('POST', '/api/payout-accounts', { bank, account: acct, pin }, true), onSuccess: () => { setAcct(''); setPin(''); qc.invalidateQueries({ queryKey: ['payout'] }); } });
-  const del = useMutation({ mutationFn: (id: string) => secure('DELETE', `/api/payout-accounts/${id}`, { pin }, true), onSuccess: () => qc.invalidateQueries({ queryKey: ['payout'] }) });
-  return (
-    <Card className="flex flex-col gap-3"><b>Bank accounts</b>
-      {list.data?.accounts.map((a) => <div key={a.id} className="flex items-center justify-between gap-2 rounded-2xl bg-black/5 p-3 dark:bg-white/10"><span><b>{a.bankName} ••{a.last4}</b><br /><small className="text-neutral-500">{a.accountName}{a.usable ? '' : ` · usable after ${lagos(a.activeFrom)}`}</small></span>
-        <button disabled={pin.length < 4 || del.isPending} onClick={() => del.mutate(a.id)} className="rounded-full px-3 py-2 text-sm font-semibold text-red-600 disabled:opacity-40">Remove</button></div>)}
-      {me.kycStatus !== 'verified' ? <Note>Verify your identity to add a bank account. The account name must match your verified name.</Note> : (<>
-        <Select label="Bank" value={bank} onChange={(e) => setBank(e.target.value)}><option value="">Choose a bank</option>{banks.data?.banks.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</Select>
-        <Input label="Account number" inputMode="numeric" value={acct} onChange={(e) => setAcct(digits(e.target.value, 10))} />
-        <Input label="Transaction PIN (to add or remove)" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
-        <Err>{(add.isError && errorText(add.error)) || (del.isError && errorText(del.error))}</Err>{add.isSuccess && <p role="status" className="text-sm text-acc">Added. It becomes usable after a short safety waiting period.</p>}
-        <Btn busy={add.isPending} disabled={!bank || acct.length !== 10 || pin.length < 4 || !me.pinSet} onClick={() => add.mutate()}>Add account</Btn>{!me.pinSet && <Note>Create a PIN first.</Note>}</>)}
-    </Card>
-  );
-}
 
 function Wallets({ me }: { me: Me }) {
   const qc = useQueryClient();
@@ -107,15 +47,30 @@ function Closure() {
   );
 }
 
+const GROUPS: [string, [string, string, string, string][]][] = [
+  ['Account', [['identity', 'shield', 'Identity verification', 'BVN and face check'], ['username', 'user', 'Username', 'How we greet you']]],
+  ['Security', [['pin', 'lock', 'Transaction PIN', 'Required for withdrawals']]],
+  ['Payments', [['bank', 'bank', 'Bank accounts', 'For withdrawals'], ['wallets', 'wallet', 'Crypto addresses', 'Saved wallets']]],
+  ['Preferences', [['go:notifications', 'bell', 'Notifications', 'Your alerts and messages'], ['go:alerts', 'clock', 'Price alerts', 'Watch coin prices'], ['go:statements', 'doc', 'Statements', 'Download your history']]],
+  ['Help', [['go:support', 'help', 'Help and support', 'Talk to our team'], ['closure', 'x', 'Close account', 'Request account closure']]],
+];
+
 export default function Settings({ go }: { go: (v: string) => void }) {
-  const qc = useQueryClient(); const me = useQuery({ queryKey: ['me'], queryFn: () => get<Me>('/api/me') });
-  if (!me.data) return <Page title="Settings" onBack={() => go('home')}><Note>Loading…</Note></Page>;
+  const qc = useQueryClient(); const me = useMe(); const [open, setOpen] = useState('');
+  if (!me.data) return <Page title="Settings" onBack={() => go('home')}>{me.isError ? <Err>{errorText(me.error)}</Err> : <Spin />}</Page>;
+  const d = me.data, title = GROUPS.flatMap((g) => g[1]).find((r) => r[0] === open)?.[2] ?? '';
+  const status: Record<string, string> = { identity: d.kycStatus === 'verified' ? 'Verified' : 'Not verified', username: d.username ? `@${d.username}` : 'Not set', pin: d.pinSet ? 'Set' : 'Not set' };
   return (
     <Page title="Settings" onBack={() => go('home')}>
-      <Card><b>{me.data.username ?? 'Your account'}</b><Note>{me.data.email}</Note></Card>
-      <Card className="grid grid-cols-2 gap-2">{([['notifications', 'Notifications'], ['statements', 'Statements'], ['alerts', 'Price alerts'], ['support', 'Help & support']] as const).map(([v, l]) => <button key={v} onClick={() => go(v)} className="h-12 rounded-2xl bg-black/5 font-semibold dark:bg-white/10">{l}</button>)}</Card>
-      <Kyc me={me.data} /><Pin me={me.data} /><Banks me={me.data} /><Wallets me={me.data} /><Closure />
-      <Btn tone="soft" onClick={async () => { await logout(); qc.clear(); }}>Sign out</Btn>
+      <Card className="flex items-center gap-4"><span className="grid h-14 w-14 flex-none place-items-center rounded-full bg-gradient-to-br from-[#14b39d] to-acc-deep text-xl font-bold uppercase text-white">{(d.username ?? d.email)[0]}</span><span className="min-w-0"><b className="block truncate text-lg">{d.username ? `@${d.username}` : 'Your account'}</b><Note>{d.email}</Note></span></Card>
+      {GROUPS.map(([group, rows]) => <section key={group}><p className="mb-2 text-sm font-semibold text-neutral-500">{group}</p><Card className="!py-1"><div className="divide-y divide-black/5 dark:divide-white/10">
+        {rows.map(([id, icon, label, sub]) => <button key={id} onClick={() => (id.startsWith('go:') ? go(id.slice(3)) : setOpen(id))} className="flex w-full items-center gap-3 py-3 text-left">
+          <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-acc/10 text-acc"><Icon n={icon} /></span><span className="min-w-0 flex-1"><b className="block">{label}</b><small className="text-neutral-500">{sub}</small></span>
+          {status[id] && <span className="text-xs font-semibold text-neutral-500">{status[id]}</span>}<Icon n="chevron" className="h-4 w-4 text-neutral-400" /></button>)}</div></Card></section>)}
+      <Btn tone="soft" onClick={async () => { await logout(); qc.clear(); }}><Icon n="out" />Sign out</Btn>
+      {open && <Modal title={title} onClose={() => setOpen('')}>
+        {open === 'identity' && <IdentityForm me={d} />}{open === 'username' && <UsernameForm me={d} />}{open === 'pin' && <PinForm me={d} />}{open === 'bank' && <Banks me={d} />}{open === 'wallets' && <Wallets me={d} />}{open === 'closure' && <Closure />}
+      </Modal>}
     </Page>
   );
 }

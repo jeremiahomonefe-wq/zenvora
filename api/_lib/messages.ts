@@ -8,6 +8,7 @@ export const MESSAGES: Record<string, string> = {
   invalid_code: 'That code is wrong or has expired. Check the latest email, or request a new code.',
   resend_cooldown: 'Please wait one minute before asking for another code.',
   rate_limited: 'Too many attempts. Please wait a while and try again.',
+  username_set: 'You already have a username.',
   username_taken: 'That username is already taken. Try another one.',
   invalid_session: 'Your session has ended. Please sign in again.',
   unauthenticated: 'Please sign in to continue.',

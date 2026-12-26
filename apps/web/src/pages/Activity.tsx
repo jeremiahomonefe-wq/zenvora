@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Card, Page, Select, Spin, Btn, Note } from '../components/ui';
+import { Card, Page, Spin, Btn, Note } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { get, errorText } from '../lib/api';
 import { fmt, lagos } from '../lib/format';
@@ -28,12 +28,15 @@ export function History({ go }: { go: (v: string) => void }) {
   const [type, setType] = useState(''); const [status, setStatus] = useState('');
   const q = useInfiniteQuery({ queryKey: ['tx', 'all', type, status], initialPageParam: '', getNextPageParam: (p: { nextCursor: string | null }) => p.nextCursor ?? undefined,
     queryFn: ({ pageParam }) => get<{ items: Tx[]; nextCursor: string | null }>(`/api/transactions?limit=20${type ? `&type=${type}` : ''}${status ? `&status=${status}` : ''}${pageParam ? `&cursor=${pageParam}` : ''}`) });
-  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
+  const days = new Map<string, Tx[]>();
+  for (const t of q.data?.pages.flatMap((p) => p.items) ?? []) { const d = new Date(t.createdAt).toLocaleDateString('en-NG', { timeZone: 'Africa/Lagos', dateStyle: 'medium' }); days.set(d, [...(days.get(d) ?? []), t]); }
+  const Chips = ({ value, set, options }: { value: string; set: (v: string) => void; options: [string, string][] }) => <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">{[['', 'All'], ...options].map(([k, v]) => <button key={k} onClick={() => set(k)} aria-pressed={value === k} className={`h-9 flex-none rounded-full px-4 text-sm font-semibold ${value === k ? 'bg-ink text-white dark:bg-white dark:text-ink' : 'bg-black/5 dark:bg-white/10'}`}>{v}</button>)}</div>;
   return (
     <Page title="Activity" onBack={() => go('home')}>
-      <div className="grid grid-cols-2 gap-2"><Select label="Type" value={type} onChange={(e) => setType(e.target.value)}><option value="">All</option>{Object.entries(LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
-        <Select label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option>{['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED', 'REQUIRES_REVIEW'].map((s) => <option key={s} value={s}>{STATUS[s]}</option>)}</Select></div>
-      {q.isPending ? <Spin /> : !items.length ? <Card><Note>Nothing matches these filters.</Note></Card> : <Card><div className="divide-y divide-black/10 dark:divide-white/10">{items.map((t) => <TxRow key={t.reference} t={t} onClick={() => go('order:' + t.reference)} />)}</div></Card>}
+      <Chips value={type} set={setType} options={Object.entries(LABEL)} />
+      <Chips value={status} set={setStatus} options={['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED', 'REQUIRES_REVIEW'].map((s) => [s, STATUS[s]])} />
+      {q.isPending ? <Spin /> : q.isError ? <Card><Note>{errorText(q.error)}</Note></Card> : !days.size ? <Card className="text-center"><b>No transactions</b><Note>Nothing matches yet.</Note></Card> :
+        [...days].map(([day, items]) => <section key={day}><p className="mb-2 text-sm font-semibold text-neutral-500">{day}</p><Card className="!py-1"><div className="divide-y divide-black/5 dark:divide-white/10">{items.map((t) => <TxRow key={t.reference} t={t} onClick={() => go('order:' + t.reference)} />)}</div></Card></section>)}
       {q.hasNextPage && <Btn tone="soft" busy={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>Load more</Btn>}
     </Page>
   );
@@ -47,11 +50,11 @@ export function Order({ reference, go }: { reference: string; go: (v: string) =>
   const t = q.data, done = ['SUCCESSFUL', 'FAILED', 'EXPIRED', 'CANCELLED', 'REVERSED'].includes(t.status);
   return (
     <Page title="Your order" onBack={() => go('home')}>
-      <Card className="text-center"><p className="text-3xl font-bold tracking-tight">{fmt(t.amountKobo, t.asset)}</p><p className="mt-1">{LABEL[t.type] ?? t.type} · <b>{STATUS[t.status] ?? t.status}</b></p><Note>{COPY[t.status] ?? ''}</Note></Card>
+      <Card className="flex flex-col items-center gap-1 text-center"><span className={`mb-2 grid h-14 w-14 place-items-center rounded-full ${t.status === 'SUCCESSFUL' ? 'bg-emerald-500/15 text-emerald-600' : ['FAILED', 'EXPIRED', 'CANCELLED'].includes(t.status) ? 'bg-red-500/15 text-red-600' : 'bg-amber-500/15 text-amber-600'}`}><Icon n={t.status === 'SUCCESSFUL' ? 'check' : ['FAILED', 'EXPIRED', 'CANCELLED'].includes(t.status) ? 'x' : 'clock'} className="h-7 w-7" /></span><p className="text-3xl font-bold tracking-tight">{fmt(t.amountKobo, t.asset)}</p><p className="mt-1">{LABEL[t.type] ?? t.type} · <b>{STATUS[t.status] ?? t.status}</b></p><Note>{COPY[t.status] ?? ''}</Note></Card>
       <Card><ul className="flex flex-col gap-3">{t.timeline.map((e, i) => <li key={i} className="flex justify-between"><b>{STATUS[e.status] ?? e.status}</b><span className="text-neutral-500">{lagos(e.at)}</span></li>)}</ul></Card>
       {t.bank && <Note>To {t.bank} ••{t.last4}</Note>}
       {!done && <Note>You can safely close this screen. We’ll update this order when it’s complete.</Note>}
-      <Note>Reference: {t.reference}</Note>
+      <button onClick={() => navigator.clipboard?.writeText(t.reference)} className="card flex items-center justify-between gap-3 text-left text-sm"><span className="break-all text-neutral-500">{t.reference}</span><Icon n="copy" /></button>
       <Btn tone="soft" onClick={() => go('history')}>View all activity</Btn>
     </Page>
   );

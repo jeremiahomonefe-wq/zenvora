@@ -34,7 +34,7 @@ const Field = (p: React.InputHTMLAttributes<HTMLInputElement> & { icon: 'mail' |
 export default function AuthFlow() {
   { const r = new URLSearchParams(location.search).get('ref'); if (r) sessionStorage.setItem('zv_ref', r); }
   const [step, setStep] = useState<Step>('welcome');
-  const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [username, setUsername] = useState('');
+  const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [code, setCode] = useState(''); const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [note, setNote] = useState('');
   const [cooldown, setCooldown] = useState(0);
@@ -54,7 +54,7 @@ export default function AuthFlow() {
   }); };
   const onRegister = (e: FormEvent) => { e.preventDefault(); run(async () => {
     const ref = new URLSearchParams(location.search).get('ref') ?? sessionStorage.getItem('zv_ref');
-    await secure('POST', '/api/auth/register', { email, password, ...(username ? { username } : {}), ...(ref && /^[A-Za-z0-9]{6,12}$/.test(ref) ? { ref } : {}) }); setCooldown(60); go('otp');
+    await secure('POST', '/api/auth/register', { email, password, ...(ref && /^[A-Za-z0-9]{6,12}$/.test(ref) ? { ref } : {}) }); setCooldown(60); go('otp');
   }); };
   const onVerify = (e: FormEvent) => { e.preventDefault(); run(async () => { finish(await secure('POST', '/api/auth/verify-email', { email, password, code, device: device() })); }); };
   const onForgot = (e: FormEvent) => { e.preventDefault(); run(async () => { await secure('POST', '/api/auth/password/forgot', { email }); setCooldown(60); go('reset'); setNote('If that email has an account, a code is on its way.'); }); };
@@ -102,13 +102,11 @@ export default function AuthFlow() {
         <Sheet title="Create your account" onBack={() => go('welcome')}>
           <form onSubmit={onRegister} className="flex flex-col gap-3">
             <Field icon="mail" label="Email address" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
-            <Field icon="user" label="Username (optional)" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} />
             <Field icon="lock" label="Password (10+ characters)" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
             {hint(!!email && !emailOk, 'Enter a full email address, like name@example.com.')}
-            {hint(!!username && !/^[a-z0-9_]{3,24}$/.test(username), 'Usernames are 3 to 24 characters: small letters, numbers or _.')}
             {hint(!!password && password.length < 10, `Add ${10 - password.length} more characters to your password.`)}
             {msg}
-            <button className="pill pill-acc" disabled={busy || !emailOk || password.length < 10 || (!!username && !/^[a-z0-9_]{3,24}$/.test(username))}>{busy ? 'Creating…' : 'Continue'}</button>
+            <button className="pill pill-acc" disabled={busy || !emailOk || password.length < 10}>{busy ? 'Creating…' : 'Continue'}</button>
           </form>
           <p className="text-center text-xs text-white/50">By continuing you agree to the Terms of Use and Privacy Policy.</p>
         </Sheet>

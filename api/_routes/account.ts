@@ -15,6 +15,16 @@ export const accountRoutes: Route[] = [
     return { email: r.email, username: r.username, level: r.level, kycStatus: r.kyc_status, pinSet: r.pin_set, payoutRestrictedUntil: r.payout_restricted_until };
   } },
 
+  // Chosen once, after sign-up.
+  { method: 'POST', path: '/api/me/username', auth: true, async handle(c) {
+    const { username } = parse(z.object({ username: z.string().trim().toLowerCase().regex(/^[a-z0-9_]{3,24}$/) }), c.body);
+    let rows;
+    try { rows = await db()`update user_profiles set username = ${username} where user_id = ${c.userId!} and username is null returning user_id`; }
+    catch (e: any) { if (e?.code === '23505') throw new HttpError(409, 'username_taken'); throw e; }
+    if (!rows.length) throw new HttpError(409, 'username_set');
+    return { ok: true };
+  } },
+
   // Create or change the transaction PIN. Changing it starts the withdrawal cooling-off period.
   { method: 'POST', path: '/api/security/pin', auth: true, secure: true, async handle(c) {
     const b = parse(z.object({ password: z.string().max(128), pin: z.string().regex(/^\d{4,6}$/), currentPin: z.string().regex(/^\d{4,6}$/).optional() }), c.body);

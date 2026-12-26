@@ -15,7 +15,7 @@ const password = z.string().min(10).max(128);
 const device = z.object({ fp: z.string().min(16).max(256), label: z.string().max(80).optional() });
 const code = z.string().regex(/^\d{6}$/);
 
-const ignoreCooldown = (e: unknown) => { if (!(e instanceof HttpError && e.status === 429)) throw e; };
+const ignoreCooldown = (e: unknown) => { if (!(e instanceof HttpError && e.code === 'resend_cooldown')) throw e; };
 const audit = (action: string, userId: string, c: Ctx, meta: object = {}) =>
   db()`insert into audit_logs (actor_type, actor_id, action, meta, ip) values ('user', ${userId}, ${action}, ${db().json(meta as never)}, ${c.ip === 'unknown' ? null : c.ip})`;
 const setRefreshCookie = (c: Ctx, token: string) =>

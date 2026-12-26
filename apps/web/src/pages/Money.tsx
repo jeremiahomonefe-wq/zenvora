@@ -10,14 +10,18 @@ type Go = (v: string) => void;
 const useKey = () => { const k = useRef(uuid()); return { get: () => k.current, renew: () => { k.current = uuid(); } }; };
 const refresh = (qc: ReturnType<typeof useQueryClient>) => { qc.invalidateQueries({ queryKey: ['wallet'] }); qc.invalidateQueries({ queryKey: ['tx'] }); };
 
+const useLimits = () => useQuery({ queryKey: ['limits'], queryFn: () => get<{ limits: Record<string, string> }>('/api/limits') });
+
 export function TopUp({ go }: { go: Go }) {
   const [amt, setAmt] = useState(''); const key = useKey();
   const kobo = decToInt(amt, 2);
   const m = useMutation({ mutationFn: () => post<{ checkoutUrl: string }>('/api/deposits', { amountKobo: kobo }, { 'Idempotency-Key': key.get() }), onSuccess: (r) => { window.location.href = r.checkoutUrl; } });
+  const limits = useLimits();
   const pick = (v: string) => { setAmt(v); key.renew(); m.reset(); };
   return (
     <Page title="Top up" onBack={() => go('home')}>
       <Amount label="How much are you adding?" value={amt} onChange={pick} />
+      {limits.data && <Note>Minimum top-up {fmt(limits.data.limits['deposit.min_kobo'], 'NGN')}</Note>}
       <div className="grid grid-cols-4 gap-2">{['5000', '10000', '50000', '100000'].map((v) => <button key={v} onClick={() => pick(v)} className={`h-11 rounded-full text-sm font-semibold ${amt === v ? 'bg-acc text-white' : 'bg-black/5 dark:bg-white/10'}`}>₦{Number(v) / 1000}k</button>)}</div>
       <Card className="flex items-center gap-3"><span className="grid h-11 w-11 flex-none place-items-center rounded-full bg-acc/10 text-acc"><Icon n="shield" /></span><Note>You pay on our payment partner’s secure page. Your balance updates once the payment is confirmed.</Note></Card>
       <Err>{m.isError && errorText(m.error)}</Err>
@@ -34,7 +38,7 @@ export function Trade({ go, start, asset }: { go: Go; start: 'buy' | 'sell'; ass
   const quote = q.data;
   const [left, setLeft] = useState(0);
   useEffect(() => { if (!quote) return; const t = setInterval(() => setLeft(Math.max(0, Math.round((new Date(quote.expiresAt).getTime() - Date.now()) / 1000))), 500); return () => clearInterval(t); }, [quote]);
-  const c = useMutation({ mutationFn: () => post<{ reference: string }>('/api/trades', { quoteId: quote!.quoteId, idempotencyKey: key.get() }), onSuccess: (r) => { refresh(qc); go('order:' + r.reference); } });
+  const c = useMutation({ mutationFn: () => post<{ reference: string }>('/api/trades', { quoteId: quote!.quoteId, idempotencyKey: key.get() }), onSuccess: (r) => { refresh(qc); go('done:' + r.reference); } });
   return (
     <Page title={side === 'buy' ? `Buy ${asset}` : `Sell ${asset}`} onBack={() => go('markets')}>
       <Segmented value={side} set={(s) => { setSide(s as 'buy' | 'sell'); setAmt(''); q.reset(); c.reset(); key.renew(); }} options={[['buy', 'Buy'], ['sell', 'Sell']]} />
@@ -63,9 +67,15 @@ export function Withdraw({ go }: { go: Go }) {
   const [acct, setAcct] = useState(''); const [amt, setAmt] = useState(''); const [code, setCode] = useState(''); const [pin, setPin] = useState('');
   const [step, setStep] = useState<1 | 2>(1); const [setup, setSetup] = useState(false);
   const kobo = decToInt(amt, 2), available = wallet.data?.balances.find((b) => b.asset === 'NGN')?.availableMinor ?? '0';
-  const over = !!kobo && BigInt(kobo) > BigInt(available);
+  const over = !!kobo && BigInt(kobo) + BigInt(useLimits().data?.limits['withdrawal.fee_kobo'] ?? '0') > BigInt(available);
+  const limits = useLimits();
+  const recent = useQuery({ queryKey: ['tx', 'recentwd'], queryFn: () => get<{ items: { bank?: string; last4?: string }[] }>('/api/transactions?type=withdrawal&limit=5') });
+  const fee = BigInt(limits.data?.limits['withdrawal.fee_kobo'] ?? '0'), min = BigInt(limits.data?.limits['withdrawal.min_kobo'] ?? '0'), daily = limits.data?.limits['withdrawal.daily_limit_kobo'];
+  const last = accts.data?.accounts.find((a) => a.usable && recent.data?.items[0]?.last4 === a.last4 && recent.data.items[0].bank === a.bankName);
+  useEffect(() => { if (last && !acct) setAcct(last.id); }, [last?.id]);
+  const under = !!kobo && kobo !== '0' && BigInt(kobo) < min;
   const otp = useMutation({ mutationFn: () => post('/api/withdrawals/otp', {}) });
-  const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/withdrawals', { amountKobo: kobo, payoutAccountId: acct, pin, code, idempotencyKey: key.get() }, true), onSuccess: (r) => { refresh(qc); go('order:' + r.reference); } });
+  const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/withdrawals', { amountKobo: kobo, payoutAccountId: acct, pin, code, idempotencyKey: key.get() }, true), onSuccess: (r) => { refresh(qc); go('done:' + r.reference); } });
   const chosen = accts.data?.accounts.find((a) => a.id === acct);
   if (accts.isPending) return <Spin />;
   if (accts.isError) return <Page title="Withdraw" onBack={() => go('home')}><Err>{errorText(accts.error)}</Err></Page>;
@@ -74,13 +84,14 @@ export function Withdraw({ go }: { go: Go }) {
     <Page title={step === 1 ? 'Withdraw' : 'Confirm withdrawal'} onBack={() => (step === 2 ? setStep(1) : go('home'))}>
       {step === 1 ? (<>
         <Amount label={`Available ${fmt(available, 'NGN')}`} value={amt} onChange={(v) => { setAmt(v); key.renew(); }} />
-        <Err>{over && 'That is more than your available balance.'}</Err>
+        <Note>Fee {fmt(fee, 'NGN')} · Minimum {fmt(min, 'NGN')}{daily ? ` · Daily limit ${fmt(daily, 'NGN')}` : ''}</Note>
+        <Err>{(over && 'The amount plus the fee is more than your balance.') || (under && `The minimum withdrawal is ${fmt(min, 'NGN')}.`)}</Err>
         <p className="text-sm font-semibold">Send to</p>
         {accts.data.accounts.map((a) => <button key={a.id} disabled={!a.usable} onClick={() => { setAcct(a.id); key.renew(); }} aria-pressed={acct === a.id} className={`card flex items-center gap-3 text-left disabled:opacity-50 ${acct === a.id ? '!border-acc ring-1 ring-acc' : ''}`}>
-          <span className="grid h-11 w-11 flex-none place-items-center rounded-full bg-black/5 dark:bg-white/10"><Icon n="bank" /></span><span className="min-w-0 flex-1"><b className="block">{a.bankName} ••{a.last4}</b><small className="text-neutral-500">{a.usable ? a.accountName : `Ready ${lagos(a.activeFrom)}`}</small></span>{acct === a.id && <Icon n="check" className="h-5 w-5 text-acc" />}</button>)}
-        <Btn tone="acc" busy={otp.isPending} disabled={!acct || !kobo || kobo === '0' || over} onClick={() => otp.mutate(undefined, { onSuccess: () => setStep(2) })}>Continue</Btn>
+          <span className="grid h-11 w-11 flex-none place-items-center rounded-full bg-black/5 dark:bg-white/10"><Icon n="bank" /></span><span className="min-w-0 flex-1"><b className="block">{a.bankName} ••{a.last4}</b><small className="text-neutral-500">{last?.id === a.id ? 'Last used · ' : ''}{a.usable ? a.accountName : `Ready ${lagos(a.activeFrom)}`}</small></span>{acct === a.id && <Icon n="check" className="h-5 w-5 text-acc" />}</button>)}
+        <Btn tone="acc" busy={otp.isPending} disabled={!acct || !kobo || kobo === '0' || over || under || !limits.data} onClick={() => otp.mutate(undefined, { onSuccess: () => setStep(2) })}>Continue</Btn>
       </>) : (<>
-        <Card className="flex flex-col gap-3"><Row k="Amount" v={fmt(kobo!, 'NGN')} strong /><Row k="To" v={`${chosen?.bankName} ••${chosen?.last4}`} /><Row k="Name" v={chosen?.accountName} /><Note>Any withdrawal fee is added on top of the amount.</Note></Card>
+        <Card className="flex flex-col gap-3"><Row k="Amount" v={fmt(kobo!, 'NGN')} strong /><Row k="To" v={`${chosen?.bankName} ••${chosen?.last4}`} /><Row k="Name" v={chosen?.accountName} /><Row k="Fee" v={fmt(fee, 'NGN')} /><Row k="Total taken from balance" v={fmt(BigInt(kobo!) + fee, 'NGN')} strong /></Card>
         <Input label="Code from your email" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} />
         <button onClick={() => otp.mutate()} disabled={otp.isPending} className="self-start text-sm font-semibold text-acc">Send a new code</button>
         <Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
@@ -120,8 +131,10 @@ export function SendCrypto({ go, asset }: { go: Go; asset: string }) {
   const list = useQuery({ queryKey: ['caddr'], queryFn: () => get<{ addresses: { id: string; asset: string; chainLabel: string; address: string; label: string | null; usable: boolean }[] }>('/api/crypto-addresses') });
   const [a, setA] = useState(''); const [amt, setAmt] = useState(''); const [code, setCode] = useState(''); const [pin, setPin] = useState('');
   const units = decToInt(amt, decimals(asset));
+  const limits = useLimits(); const cfee = limits.data?.limits[`crypto_withdrawal.fee.${asset}`], cmin = limits.data?.limits[`crypto_withdrawal.min.${asset}`];
+  useEffect(() => { const id = localStorage.getItem('zv_to_' + asset); if (id && list.data?.addresses.some((x) => x.id === id && x.asset === asset)) setA(id); }, [list.data]);
   const otp = useMutation({ mutationFn: () => post('/api/withdrawals/otp', {}) });
-  const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/crypto-withdrawals', { asset, amount: units, addressId: a, pin, code, idempotencyKey: key.get() }, true), onSuccess: (r) => { refresh(qc); go('order:' + r.reference); } });
+  const w = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/crypto-withdrawals', { asset, amount: units, addressId: a, pin, code, idempotencyKey: key.get() }, true), onSuccess: (r) => { localStorage.setItem('zv_to_' + asset, a); refresh(qc); go('done:' + r.reference); } });
   const chosen = list.data?.addresses.find((x) => x.id === a);
   if (list.isPending) return <Spin />;
   if (!list.data?.addresses.filter((x) => x.asset === asset).length) return <Page title={`Send ${asset}`} onBack={() => go('markets')}><Empty icon="wallet" title="Save an address first">Add a wallet address in Settings. New addresses have a short safety waiting period.</Empty><Btn onClick={() => go('settings')}>Open Settings</Btn></Page>;
@@ -130,6 +143,7 @@ export function SendCrypto({ go, asset }: { go: Go; asset: string }) {
       <Select label="To address" value={a} onChange={(e) => setA(e.target.value)}><option value="">Choose a saved address</option>{list.data.addresses.filter((x) => x.asset === asset).map((x) => <option key={x.id} value={x.id} disabled={!x.usable}>{x.label ?? 'Address'} · {x.chainLabel} · …{x.address.slice(-6)}{x.usable ? '' : ' (waiting period)'}</option>)}</Select>
       {chosen && <Note>This sends on <b>{chosen.chainLabel}</b>. Confirm the receiver uses the same network.</Note>}
       <Amount label="Amount to send" unit={asset} value={amt} onChange={(v) => { setAmt(v); key.renew(); }} />
+      {cfee && cmin && <Note>Fee {fmt(cfee, asset)} · Minimum {fmt(cmin, asset)}{units ? ` · Total ${fmt(BigInt(units) + BigInt(cfee), asset)}` : ''}</Note>}
       <div className="flex gap-2"><div className="flex-1"><Input label="Email code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} /></div>
         <button onClick={() => otp.mutate()} disabled={otp.isPending} className="mt-6 h-14 rounded-2xl bg-black/5 px-4 font-semibold dark:bg-white/10">{otp.isSuccess ? 'Sent' : 'Send code'}</button></div>
       <Input label="Transaction PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />

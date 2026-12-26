@@ -1,3 +1,5 @@
+import { startAuthentication } from '@simplewebauthn/browser';
+import { failure } from '../lib/api';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Icon, Logo } from '../components/Icon';
 import { Eye } from '../components/ui';
@@ -52,6 +54,13 @@ export default function AuthFlow() {
     try { finish(await secure('POST', '/api/auth/login', { email, password, device: device() })); }
     catch (x) { if ((x as Error).message === 'email_not_verified') { setCooldown(60); go('otp'); setNote('Verify your email to continue. We sent a new code.'); return; } throw x; }
   }); };
+  const onPasskey = () => run(async () => {
+    const call = async (path: string, body: object) => { const r = await fetch(path, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw failure(r.status, j); return j; };
+    const { options, challengeId } = await call('/api/auth/passkey/options', {});
+    const response = await startAuthentication({ optionsJSON: options }).catch(() => null);
+    if (!response) return setErr('Passkey sign-in was cancelled. You can use your password instead.');
+    finish(await call('/api/auth/passkey/verify', { challengeId, response, device: device() }));
+  });
   const onRegister = (e: FormEvent) => { e.preventDefault(); run(async () => {
     const ref = new URLSearchParams(location.search).get('ref') ?? sessionStorage.getItem('zv_ref');
     await secure('POST', '/api/auth/register', { email, password, ...(ref && /^[A-Za-z0-9]{6,12}$/.test(ref) ? { ref } : {}) }); setCooldown(60); go('otp');
@@ -93,6 +102,7 @@ export default function AuthFlow() {
             {hint(!!password && password.length < 10, 'Passwords have at least 10 characters.')}
             {msg}
             <button className="pill pill-acc" disabled={busy || !emailOk || password.length < 10}>{busy ? 'Signing in…' : 'Sign in'}</button>
+            {'PublicKeyCredential' in window && <button type="button" className="h-12 rounded-full border border-white/25 font-semibold" disabled={busy} onClick={onPasskey}>Use fingerprint or Face ID</button>}
           </form>
           <button className="text-sm font-semibold text-acc-glow" onClick={() => go('forgot')}>Forgot password?</button>
           <p className="text-center text-sm text-white/60">New here? <button className="font-semibold text-white" onClick={() => go('register')}>Create account</button></p>

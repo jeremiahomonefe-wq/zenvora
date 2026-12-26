@@ -21,18 +21,18 @@ const table = (title: string, columns: string[], rows: ReturnType<typeof row>[],
 const stat = (label: string, value: unknown) => ({ label, value });
 const bars = (title: string, rows: any[]) => ({ title, points: rows.map((r) => [r.k, Number(r.v)]) });
 
-type Q = { q: string };
-type Page = { stats?: ReturnType<typeof stat>[]; charts?: ReturnType<typeof bars>[]; tables?: ReturnType<typeof table>[]; note?: string };
+type Q = { q: string; offset?: number };
+type Page = { stats?: ReturnType<typeof stat>[]; charts?: ReturnType<typeof bars>[]; tables?: ReturnType<typeof table>[]; note?: string; total?: number };
 
-async function customers(filter: 'all' | 'verified' | 'pending' | 'nodebit' | 'crypto', { q }: Q): Promise<Page> {
+async function customers(filter: 'all' | 'verified' | 'pending' | 'nodebit' | 'crypto', { q, offset = 0 }: Q): Promise<Page> {
   const sql = db(), like = `%${q.toLowerCase().replace(/[%_\\]/g, '')}%`;
   const where = { all: sql`true`, verified: sql`k.status = 'verified'`, pending: sql`coalesce(k.status, 'none') <> 'verified' and u.status <> 'closed'`, nodebit: sql`u.status = 'restricted'`,
     crypto: sql`(exists (select 1 from crypto_deposit_addresses x where x.user_id = u.id) or exists (select 1 from transactions t where t.user_id = u.id and t.type in ('buy','sell','crypto_deposit','crypto_withdrawal')))` }[filter];
   const rows = await sql`select u.id::text as id, u.email, u.status, u.created_at, p.username, coalesce(k.status, 'none') as kyc,
       (select balance::text from ledger_accounts l where l.owner_user_id = u.id and l.kind = 'user_available' and l.asset = 'NGN') as ngn, count(*) over()::int as total
     from users u join user_profiles p on p.user_id = u.id left join kyc_records k on k.user_id = u.id
-    where ${where} and (${q} = '' or u.email like ${like} or p.username like ${like}) order by u.created_at desc limit 200`;
-  return { stats: [stat('Matching customers', rows[0]?.total ?? 0)], note: filter === 'nodebit' ? 'No-debit customers can sign in but cannot move money out. Open a customer to place or lift it.' : 'Newest 200 shown. Use search to find others.',
+    where ${where} and (${q} = '' or u.email like ${like} or p.username like ${like}) order by u.created_at desc limit 50 offset ${offset}`;
+  return { stats: [stat('Matching customers', rows[0]?.total ?? 0)], note: filter === 'nodebit' ? 'No-debit customers can sign in but cannot move money out. Open a customer to place or lift it.' : 'Newest first, 50 per page.', total: rows[0]?.total ?? 0,
     tables: [table('Customers', ['Customer', 'Email', 'Status', 'KYC', 'Naira balance', 'Joined'], rows.map((r) => row([r.username ?? '—', mask(r.email), r.status, r.kyc, money(r.ngn, 'NGN'), when(r.created_at)], r.id)), 'user')] };
 }
 
@@ -109,11 +109,12 @@ const PAGES: Record<string, (p: Q) => Promise<Page>> = {
     return { stats: a.stats, charts: a.charts, tables: [table('Coins', ['Coin', 'Switched on', 'Customers hold', 'Holders'], held.map((r) => row([r.code, r.enabled ? 'yes' : 'no', money(r.held, r.code), r.holders]))), ...a.tables!] };
   },
   'crypto-users': (p) => customers('crypto', p),
-  'api-logs': async ({ q }) => {
+  'api-logs': async ({ q, offset = 0 }) => {
     const sql = db(), like = `%${q.replace(/[%_\\]/g, '')}%`;
     const [s] = await sql`select count(*)::int as n, count(*) filter (where status >= 500)::int as server, count(*) filter (where status between 400 and 499)::int as client, coalesce(round(avg(ms)), 0)::int as ms from api_logs where created_at > now() - interval '24 hours'`;
-    const rows = await sql`select created_at, method, path, status, ms, code, request_id from api_logs where ${q} = '' or path ilike ${like} or code ilike ${like} or status::text = ${q} or request_id = ${q} order by created_at desc limit 200`;
-    return { stats: [stat('Logged (24h)', s.n), stat('Server errors', s.server), stat('Rejected requests', s.client), stat('Average ms', s.ms)], note: 'Changes and failed requests are recorded. Successful reads are not. No request bodies are stored. Kept for 14 days.',
+    const rows = await sql`select created_at, method, path, status, ms, code, request_id from api_logs where ${q} = '' or path ilike ${like} or code ilike ${like} or status::text = ${q} or request_id = ${q} order by created_at desc limit 50 offset ${offset}`;
+    const [m] = await sql`select count(*)::int as n from api_logs where ${q} = '' or path ilike ${like} or code ilike ${like} or status::text = ${q} or request_id = ${q}`;
+    return { total: m.n, stats: [stat('Logged (24h)', s.n), stat('Server errors', s.server), stat('Rejected requests', s.client), stat('Average ms', s.ms)], note: 'Changes and failed requests are recorded. Successful reads are not. No request bodies are stored. Kept for 14 days.',
       tables: [table('Requests', ['When', 'Method', 'Path', 'Status', 'ms', 'Error', 'Request ID'], rows.map((r) => row([when(r.created_at), r.method, r.path, r.status, r.ms, r.code ?? '—', r.request_id])))] };
   },
   notifications: async () => {
@@ -125,14 +126,15 @@ const PAGES: Record<string, (p: Q) => Promise<Page>> = {
     const open = list.filter(([n]) => n > 0);
     return { note: open.length ? 'Click an alert to open it.' : 'All clear. Nothing needs your attention.', tables: [table('Alerts', ['Alert'], open.map(([n, label, to]) => row([`${n} ${label}`], to)), 'nav')] };
   },
-  kyc: async ({ q }) => {
+  kyc: async ({ q, offset = 0 }) => {
     const like = `%${q.toLowerCase().replace(/[%_\\]/g, '')}%`;
     const rows = await db()`select u.id::text as id, u.email, u.email_verified_at, u.created_at, coalesce(k.status, 'none') as kyc, coalesce(r.hits, 0) as hits,
         (select meta->>'reason' from audit_logs a where a.actor_id = u.id::text and a.action = 'kyc.failed' order by a.id desc limit 1) as reason
       from users u left join kyc_records k on k.user_id = u.id left join rate_limits r on r.key = 'kyc:user:' || u.id::text and r.window_start > now() - interval '24 hours'
       where u.status <> 'closed' and (u.email_verified_at is null or coalesce(k.status, 'none') <> 'verified') and (${q} = '' or u.email like ${like})
-      order by (r.hits is not null) desc, u.created_at desc limit 200`;
-    return { note: 'Select a customer to fix a stuck verification. Identity itself can only be verified by the BVN and selfie check.',
+      order by (r.hits is not null) desc, u.created_at desc limit 50 offset ${offset}`;
+    const [m] = await db()`select count(*)::int as n from users u left join kyc_records k on k.user_id = u.id where u.status <> 'closed' and (u.email_verified_at is null or coalesce(k.status, 'none') <> 'verified') and (${q} = '' or u.email like ${like})`;
+    return { total: m.n, note: 'Select a customer to fix a stuck verification. Identity itself can only be verified by the BVN and selfie check.',
       tables: [table('Verification problems', ['Email', 'Email verified', 'KYC', 'Attempts today', 'Last failure', 'Joined'], rows.map((r) => row([mask(r.email), r.email_verified_at ? 'yes' : 'no', r.kyc, r.hits, r.reason ?? '—', when(r.created_at)], r.id)), 'kyc')] };
   },
 };
@@ -140,7 +142,8 @@ const PAGES: Record<string, (p: Q) => Promise<Page>> = {
 export const adminPageRoutes: Route[] = [
   { method: 'GET', path: '/api/admin/page/:name', admin: ALL, async handle(c) {
     const page = PAGES[c.params!.name]; if (!page || !Object.hasOwn(PAGES, c.params!.name)) throw new HttpError(404, 'not_found');
-    return page({ q: (new URL(c.req.url!, 'http://x').searchParams.get('q') ?? '').trim().slice(0, 80) });
+    const sp = new URL(c.req.url!, 'http://x').searchParams;
+    return page({ q: (sp.get('q') ?? '').trim().slice(0, 80), offset: Math.min(100000, Math.max(0, Number(sp.get('page')) || 0)) * 50 });
   } },
 
   { method: 'POST', path: '/api/admin/kyc/:id/fix', admin: ['super_admin', 'compliance', 'support'], async handle(c) {

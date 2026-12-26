@@ -4,7 +4,7 @@ Do this first in a **staging** copy (separate Supabase project, separate Vercel 
 
 ## 1. Database (Supabase)
 1. Create a project. Copy the **pooled** connection string (transaction mode, port 6543) for `DATABASE_URL`.
-2. In the SQL editor run, in order: `supabase/migrations/0001` to `0010`.
+2. In the SQL editor run, in order: `supabase/migrations/0001` to `0011`.
 3. Run each script in `supabase/tests/` (`financial`, `trading`, `crypto`, `operations`, `closure`, `assets`). Each ends with a NOTICE saying all checks passed, and rolls back. **Do not continue if any fails.**
 4. Confirm backups: check what your Supabase plan includes. If it has no point-in-time recovery, schedule your own regular database dump and test a restore.
 5. Do not expose the service-role key anywhere. The app connects with the database URL from the server only.

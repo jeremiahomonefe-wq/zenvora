@@ -15,6 +15,7 @@ export async function getPrice(asset = 'USDT') {
     const kobo = parseUnits(q.receiveQuantity, 2);
     if (kobo <= 0n) throw new Error('bad_price');
     await sql`insert into price_cache (asset, price_kobo, fetched_at) values (${asset}, ${kobo.toString()}, now()) on conflict (asset) do update set price_kobo = excluded.price_kobo, fetched_at = now()`;
+    await sql`insert into price_history (asset, price_kobo) select ${asset}, ${kobo.toString()} where not exists (select 1 from price_history where asset = ${asset} and at > now() - interval '15 minutes')`.catch(() => {});
     await evaluateAlerts(asset, kobo);
     return { asset, priceKobo: kobo.toString(), fetchedAt: new Date().toISOString(), stale: false };
   } catch {

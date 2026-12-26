@@ -36,15 +36,22 @@ export const Select = ({ label, children, ...p }: React.SelectHTMLAttributes<HTM
 export const Err = ({ children }: { children?: ReactNode }) => (children ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{children}</p> : null);
 export const Note = ({ children }: { children: ReactNode }) => <p className="text-sm text-neutral-500">{children}</p>;
 export const Row = ({ k, v, strong }: { k: string; v: ReactNode; strong?: boolean }) => <div className={`flex justify-between gap-4 ${strong ? 'font-semibold' : ''}`}><span className="text-neutral-500">{k}</span><span className="text-right">{v}</span></div>;
-export const Spin = () => <p className="py-10 text-center text-neutral-500" role="status">Loading…</p>;
+export const Skeleton = ({ className = 'h-20' }: { className?: string }) => <span aria-hidden className={`block animate-pulse rounded-2xl bg-black/[.07] dark:bg-white/10 ${className}`} />;
+export const Spin = () => <div role="status" aria-label="Loading" className="mx-auto flex w-full max-w-xl flex-col gap-3 py-4"><Skeleton className="h-28" /><Skeleton /><Skeleton /></div>;
 export const digits = (s: string, n: number) => s.replace(/\D/g, '').slice(0, n);
 
+let openModals = 0;
 /** Bottom sheet on phones, centred dialog on larger screens. */
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     addEventListener('keydown', key); document.body.style.overflow = 'hidden';
-    return () => { removeEventListener('keydown', key); document.body.style.overflow = ''; };
+    // the back button closes the popup rather than leaving the screen
+    openModals++;
+    if (!history.state?.modal) history.pushState({ ...history.state, modal: true }, '');
+    const pop = () => onClose(); addEventListener('popstate', pop);
+    return () => { removeEventListener('keydown', key); removeEventListener('popstate', pop); document.body.style.overflow = '';
+      openModals--; setTimeout(() => { if (!openModals && history.state?.modal) history.back(); }); };
   }, []);
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 backdrop-blur-sm md:items-center md:p-6" onClick={onClose}>

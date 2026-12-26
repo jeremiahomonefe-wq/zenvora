@@ -3,7 +3,7 @@ import { Btn, Card, Err, Input, Note, Select } from '../components/ui';
 import { errorText, secure } from '../lib/api';
 import { fmt, lagos } from '../lib/format';
 import { Icon } from '../components/Icon';
-import { Badge, Confirm, Table, UserPanel, adminPost, useGet } from './Admin';
+import { Badge, Pager, Confirm, Table, UserPanel, adminPost, useGet } from './Admin';
 
 const cell = (v: any): ReactNode => (v?.m !== undefined ? fmt(v.m, v.a) : v?.t ? lagos(v.t) : typeof v === 'string' && /^([A-Z_]{6,}|active|restricted|suspended|verified)$/.test(v) ? <Badge s={v} /> : v);
 const SEARCHABLE = /^(customers|crypto-users|api-logs|kyc)/;
@@ -45,10 +45,10 @@ function Chart({ title, points }: { title: string; points: [string, number][] })
 }
 
 export function Report({ name, token, role, go }: { name: string; token: string; role: string; go: (v: string) => void }) {
-  const [q, setQ] = useState(''); const [sel, setSel] = useState('');
-  const { d, e, reload } = useGet<any>(`/api/admin/page/${name}${q ? `?q=${encodeURIComponent(q)}` : ''}`, token);
+  const [q, setQ] = useState(''); const [sel, setSel] = useState(''); const [page, setPage] = useState(0);
+  const { d, e, reload } = useGet<any>(`/api/admin/page/${name}?page=${page}${q ? `&q=${encodeURIComponent(q)}` : ''}`, token);
   return (<div className="flex flex-col gap-4">
-    {SEARCHABLE.test(name) && <Input label="Search" placeholder={name === 'api-logs' ? 'Path, error, status or request ID' : 'Email or username'} value={q} onChange={(x) => setQ(x.target.value.trim())} />}
+    {SEARCHABLE.test(name) && <Input label="Search" placeholder={name === 'api-logs' ? 'Path, error, status or request ID' : 'Email or username'} value={q} onChange={(x) => { setQ(x.target.value.trim()); setPage(0); }} />}
     <Err>{e}</Err>{!d && !e && <Note>Loading…</Note>}
     {d?.note && <Note>{d.note}</Note>}
     {!!d?.stats?.length && (name === 'dashboard' ? <>
@@ -59,6 +59,7 @@ export function Report({ name, token, role, go }: { name: string; token: string;
     {sel && (name === 'kyc' ? <KycFix token={token} role={role} id={sel} done={reload} close={() => setSel('')} /> : <><button className="self-end text-sm font-semibold underline" onClick={() => setSel('')}>Close customer</button><UserPanel token={token} role={role} id={sel} key={sel} /></>)}
     {d?.tables?.map((t: any) => <Card key={t.title} className="flex flex-col gap-2"><div className="flex justify-between gap-2"><b>{t.title}</b>{!!t.rows.length && t.kind !== 'nav' && <button className="text-sm font-semibold underline" onClick={() => csv(t)}>Export CSV</button>}</div>
       <Table cols={t.columns.map((h: string, i: number) => [h, (r: any) => cell(r.c[i])])} rows={t.rows} onRow={t.kind ? (r: any) => (t.kind === 'nav' ? go(r.id) : (setSel(r.id), window.scrollTo(0, 0))) : undefined} /></Card>)}
+    {d?.total > 50 && <Pager page={page} hasNext={(page + 1) * 50 < d.total} prev={() => setPage(page - 1)} next={() => setPage(page + 1)} />}
   </div>);
 }
 

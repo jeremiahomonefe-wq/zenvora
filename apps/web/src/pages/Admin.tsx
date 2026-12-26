@@ -19,6 +19,7 @@ export default function AdminApp() {
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [code, setCode] = useState('');
   const [token, setToken] = useState(''); const [role, setRole] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  useEffect(() => { fetch('/api/admin/resume', { method: 'POST', credentials: 'include', headers: { 'x-zv-csrf': '1' } }).then((r) => (r.ok ? r.json() : null)).then((r) => { if (r) { setToken(r.token); setRole(r.role); setStage('in'); } }).catch(() => {}); }, []);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(errorText(e)); } finally { setBusy(false); } };
   if (stage === 'in') return <Dashboard token={token} role={role} signOut={() => { adminPost('/api/admin/logout', token).catch(() => {}); setToken(''); setStage('login'); }} />;
   return (
@@ -112,15 +113,18 @@ export function UserPanel({ token, role, id }: { token: string; role: string; id
 
 function Txs({ token, role, type, status }: { token: string; role: string; type: string; status: string }) {
   const [f, setF] = useState({ q: '', type, status, provider: '', email: '', from: '', to: '' }); const [sel, setSel] = useState('');
-  const qs = Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-  const { d, e } = useGet<any>(`/api/admin/transactions?${qs}`, token); const set = (k: string) => (x: any) => setF({ ...f, [k]: x.target.value.trim() });
+  const [pages, setPages] = useState<string[]>([]);
+  const filters = Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  const cursor = pages[pages.length - 1];
+  const qs = filters + (cursor ? `&cursor=${cursor}` : '');
+  const { d, e } = useGet<any>(`/api/admin/transactions?${qs}`, token); const set = (k: string) => (x: any) => { setF({ ...f, [k]: x.target.value.trim() }); setPages([]); };
   return (<div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]"><Card className="flex flex-col gap-3">
     <div className="grid grid-cols-2 gap-2 md:grid-cols-4"><Input label="Reference" value={f.q} onChange={set('q')} /><Select label="Type" value={f.type} onChange={set('type')}><option value="">All</option>{['crypto', 'deposit', 'withdrawal', 'buy', 'sell', 'crypto_deposit', 'crypto_withdrawal', 'reward', 'adjustment'].map((t) => <option key={t}>{t}</option>)}</Select>
       <Select label="Status" value={f.status} onChange={set('status')}><option value="">All</option>{['PENDING', 'PROCESSING', 'UNKNOWN', 'SUCCESSFUL', 'FAILED', 'REQUIRES_REVIEW', 'EXPIRED'].map((t) => <option key={t}>{t}</option>)}</Select>
       <Select label="Provider" value={f.provider} onChange={set('provider')}><option value="">All</option><option>korapay</option><option>bitnob</option><option>zenvora</option></Select>
       <Input label="User email (exact)" value={f.email} onChange={set('email')} /><Input label="From" type="date" value={f.from} onChange={set('from')} /><Input label="To" type="date" value={f.to} onChange={set('to')} />
       <div className="flex items-end">{f.type !== 'crypto' && <Btn tone="soft" onClick={async () => { const r = await fetch(`/api/admin/reports/transactions?from=${f.from || new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)}&to=${f.to || new Date().toISOString().slice(0, 10)}${f.type ? `&type=${f.type}` : ''}`, { headers: H(token) }); if (!r.ok) return; const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = 'zenvora-transactions.csv'; a.click(); }}>Export CSV</Btn>}</div></div>
-    <Err>{e}</Err><Table cols={[['When', (r) => lagos(r.createdAt)], ['Type', (r) => r.type], ['Status', (r) => <Badge s={r.status} />], ['Amount', (r) => money(r.amount, r.asset)], ['Provider', (r) => r.provider], ['Reference', (r) => r.reference]]} rows={d?.items ?? []} onRow={(r) => setSel(r.reference)} /></Card>
+    <Err>{e}</Err><Table cols={[['When', (r) => lagos(r.createdAt)], ['Type', (r) => r.type], ['Status', (r) => <Badge s={r.status} />], ['Amount', (r) => money(r.amount, r.asset)], ['Provider', (r) => r.provider], ['Reference', (r) => r.reference]]} rows={d?.items ?? []} onRow={(r) => setSel(r.reference)} /><Pager page={pages.length} hasNext={!!d?.nextCursor} prev={() => setPages(pages.slice(0, -1))} next={() => setPages([...pages, d.nextCursor])} /></Card>
     {sel ? <TxPanel token={token} role={role} refId={sel} key={sel} /> : <Card><Note>Select a transaction to see its history, provider records and ledger entries.</Note></Card>}</div>);
 }
 function TxPanel({ token, role, refId }: { token: string; role: string; refId: string }) {
@@ -235,3 +239,7 @@ function Settings({ token, role, fees }: { token: string; role: string; fees: bo
     </div>
   );
 }
+
+export const Pager = ({ page, hasNext, prev, next }: { page: number; hasNext: boolean; prev: () => void; next: () => void }) => (
+  <div className="flex items-center justify-between gap-3 text-sm font-semibold"><button disabled={!page} onClick={prev} className="rounded-full bg-black/5 px-4 py-2 disabled:opacity-40 dark:bg-white/10">← Previous</button><span>Page {page + 1}</span><button disabled={!hasNext} onClick={next} className="rounded-full bg-black/5 px-4 py-2 disabled:opacity-40 dark:bg-white/10">Next →</button></div>
+);

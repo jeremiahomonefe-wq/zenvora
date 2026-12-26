@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { db } from '../_lib/db.js';
-import { HttpError, parse, type Route } from '../_lib/http.js';
+import { cookie, HttpError, parse, type Route } from '../_lib/http.js';
+import { env } from '../_lib/env.js';
 import { limit } from '../_lib/ratelimit.js';
 import { checkOtp, issueOtp } from '../_lib/otp.js';
 import { burnPasswordTime, verifyPassword } from '../_lib/secrets.js';
-import { ADMIN_TTL, createAdminSession } from '../_lib/admin.js';
+import { ADMIN_TTL, authenticateAdmin, createAdminSession } from '../_lib/admin.js';
 import { SETTINGS, validateSetting } from '../_lib/settings.js';
 
 const email = z.string().trim().toLowerCase().email().max(254);
@@ -12,6 +13,7 @@ const ALL = ['super_admin', 'operations', 'finance', 'compliance', 'support', 'a
 const audit = (c: any, action: string, meta: object) =>
   db()`insert into audit_logs (actor_type, actor_id, action, meta, ip) values ('admin', ${c.adminId}, ${action}, ${db().json(meta as never)}, ${c.ip === 'unknown' ? null : c.ip})`;
 
+const adminCookie = (t: string, age: number) => `zv_admin=${t}; HttpOnly; Secure; SameSite=Strict; Path=/api/admin; Max-Age=${age}`;
 export const adminRoutes: Route[] = [
   // Step 1: password. Always answers the same, so admin accounts cannot be discovered.
   { method: 'POST', path: '/api/admin/login', secure: true, async handle(c) {
@@ -39,11 +41,21 @@ export const adminRoutes: Route[] = [
     await db()`update admin_users set failed_count = 0, locked_until = null where id = ${a.id}`;
     const token = await createAdminSession(a.id, c.ip, c.ua);
     await audit({ adminId: a.id, ip: c.ip }, 'admin.login', {});
+    c.res.setHeader('Set-Cookie', adminCookie(token, ADMIN_TTL));
     return { token, role: a.role, expiresIn: ADMIN_TTL };
   } },
 
+  // Survives a page refresh. Same 30-minute session, never extended.
+  { method: 'POST', path: '/api/admin/resume', async handle(c) {
+    if (c.req.headers['x-zv-csrf'] !== '1' || c.req.headers.origin !== env.APP_ORIGIN) throw new HttpError(403, 'csrf');
+    const token = cookie(c.req, 'zv_admin');
+    if (!token) throw new HttpError(401, 'unauthenticated');
+    c.req.headers.authorization = `Bearer ${token}`;
+    await authenticateAdmin(c, []);
+    return { token, role: c.adminRole };
+  } },
   { method: 'GET', path: '/api/admin/me', admin: ALL, async handle(c) { return { email: c.adminEmail, role: c.adminRole }; } },
-  { method: 'POST', path: '/api/admin/logout', admin: ALL, async handle(c) { await db()`update admin_sessions set revoked_at = now() where id = ${c.adminSession!}`; return { ok: true }; } },
+  { method: 'POST', path: '/api/admin/logout', admin: ALL, async handle(c) { await db()`update admin_sessions set revoked_at = now() where id = ${c.adminSession!}`; c.res.setHeader('Set-Cookie', adminCookie('', 0)); return { ok: true }; } },
 
   { method: 'GET', path: '/api/admin/settings', admin: ALL, async handle(c) {
     const rows = await db()`select key, (value #>> '{}') as value from system_settings where key = any(${SETTINGS.map((d) => d.key)})`;

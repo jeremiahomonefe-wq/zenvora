@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon } from '../components/Icon';
+import { ChangePassword, Devices, Passkeys, PushToggle } from '../components/Security';
+import { canInstall, isInstalled, promptInstall } from '../lib/nav';
 import { Banks, IdentityForm, PinForm, UsernameForm, useMe, type Me } from '../components/Setup';
 import { Btn, Card, digits, Err, Input, Modal, Note, Page, Select, Spin } from '../components/ui';
 import { errorText, get, logout, post, secure } from '../lib/api';
@@ -49,9 +51,9 @@ function Closure() {
 
 const GROUPS: [string, [string, string, string, string][]][] = [
   ['Account', [['identity', 'shield', 'Identity verification', 'BVN and face check'], ['username', 'user', 'Username', 'How we greet you']]],
-  ['Security', [['pin', 'lock', 'Transaction PIN', 'Required for withdrawals']]],
+  ['Security', [['pin', 'lock', 'Transaction PIN', 'Required for withdrawals'], ['password', 'shield', 'Password', 'Change your password'], ['passkeys', 'camera', 'Fingerprint or Face ID', 'Sign in without typing'], ['devices', 'list', 'Signed-in devices', 'Sign out other devices']]],
   ['Payments', [['bank', 'bank', 'Bank accounts', 'For withdrawals'], ['wallets', 'wallet', 'Crypto addresses', 'Saved wallets']]],
-  ['Preferences', [['go:notifications', 'bell', 'Notifications', 'Your alerts and messages'], ['go:alerts', 'clock', 'Price alerts', 'Watch coin prices'], ['go:statements', 'doc', 'Statements', 'Download your history']]],
+  ['Preferences', [['push', 'bell', 'Push alerts', 'On this device'], ['install', 'plus', 'Install app', 'Add to your home screen'], ['go:notifications', 'bell', 'Notifications', 'Your alerts and messages'], ['go:alerts', 'clock', 'Price alerts', 'Watch coin prices'], ['go:statements', 'doc', 'Statements', 'Download your history']]],
   ['Help', [['go:support', 'help', 'Help and support', 'Talk to our team'], ['closure', 'x', 'Close account', 'Request account closure']]],
 ];
 
@@ -69,7 +71,8 @@ export default function Settings({ go }: { go: (v: string) => void }) {
           {status[id] && <span className="text-xs font-semibold text-neutral-500">{status[id]}</span>}<Icon n="chevron" className="h-4 w-4 text-neutral-400" /></button>)}</div></Card></section>)}
       <Btn tone="soft" onClick={async () => { await logout(); qc.clear(); }}><Icon n="out" />Sign out</Btn>
       {open && <Modal title={title} onClose={() => setOpen('')}>
-        {open === 'identity' && <IdentityForm me={d} />}{open === 'username' && <UsernameForm me={d} />}{open === 'pin' && <PinForm me={d} />}{open === 'bank' && <Banks me={d} />}{open === 'wallets' && <Wallets me={d} />}{open === 'closure' && <Closure />}
+        {open === 'identity' && <IdentityForm me={d} />}{open === 'username' && <UsernameForm me={d} />}{open === 'pin' && <PinForm me={d} />}{open === 'bank' && <Banks me={d} />}{open === 'wallets' && <Wallets me={d} />}{open === 'closure' && <Closure />}{open === 'password' && <ChangePassword />}{open === 'passkeys' && <Passkeys />}{open === 'devices' && <Devices />}{open === 'push' && <PushToggle />}
+        {open === 'install' && <Card className="flex flex-col gap-3">{isInstalled() ? <Note>Zenvora is already installed on this device.</Note> : canInstall() ? <Btn tone="acc" onClick={promptInstall}>Install Zenvora</Btn> : <Note><b>iPhone:</b> in Safari, tap Share, then “Add to Home Screen”.<br /><b>Android:</b> open the Chrome menu, then tap “Install app” or “Add to Home screen”.</Note>}</Card>}
       </Modal>}
     </Page>
   );

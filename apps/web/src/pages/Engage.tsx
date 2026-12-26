@@ -96,6 +96,18 @@ export function Statements({ go }: { go: Go }) {
 }
 
 type Conv = { id: string; category: string; subject: string; status: string; last_message_at: string; last_body: string };
+const FAQ = [
+  ['Why do I need to verify my identity?', 'It protects your account and is needed before you can add a bank account. You enter your BVN and take a quick face photo.'],
+  ['My top-up is not showing', 'It appears once the payment company confirms it. Open the order under Activity. If it stays pending, send us the reference.'],
+  ['Why is my new bank account not usable yet?', 'New accounts have a short safety waiting period, so a thief cannot withdraw straight away.'],
+  ['I forgot my password', 'Sign out, tap “Forgot password?” and use the code we email you.'],
+  ['I did not get a code', 'Check spam. Wait one minute before asking again. There is a limit of five codes an hour.'],
+];
+function Whatsapp() {
+  const n = String((import.meta as any).env.VITE_SUPPORT_WHATSAPP ?? '').replace(/\D/g, '');
+  return n ? <a className="card flex items-center gap-3 font-semibold" href={`https://wa.me/${n}`} target="_blank" rel="noopener noreferrer"><Icon n="help" />Chat with us on WhatsApp</a> : null;
+}
+
 export function Support({ go, id }: { go: Go; id?: string }) { return id ? <Thread id={id} go={go} /> : <SupportList go={go} />; }
 function SupportList({ go }: { go: Go }) {
   const qc = useQueryClient();
@@ -104,6 +116,7 @@ function SupportList({ go }: { go: Go }) {
   const create = useMutation({ mutationFn: () => post<{ id: string }>('/api/support/conversations', { category: cat, subject, message: msg }), onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['support'] }); go('support:' + r.id); } });
   return (
     <Page title="Help & support" onBack={() => go('settings')}>
+      <Whatsapp /><Card className="!py-1"><div className="divide-y divide-black/5 dark:divide-white/10">{FAQ.map(([q, a]) => <details key={q} className="py-3"><summary className="cursor-pointer font-semibold">{q}</summary><p className="pt-2 text-sm text-neutral-500">{a}</p></details>)}</div></Card>
       {!open ? <Btn tone="acc" onClick={() => setOpen(true)}>Start a conversation</Btn> : (
         <Card className="flex flex-col gap-3"><Select label="Topic" value={cat} onChange={(e) => setCat(e.target.value)}>{['payments', 'withdrawals', 'trading', 'account', 'verification', 'other'].map((c) => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}</Select>
           <Input label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={120} />

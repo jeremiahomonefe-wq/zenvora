@@ -20,7 +20,7 @@ export async function health(res: VercelResponse) {
   await run('SERVER_SIGNING_KEY', () => createPrivateKey(env.SERVER_SIGNING_KEY));
   await run('signing_key_pair', () => need(createPublicKey(createPrivateKey(env.SERVER_SIGNING_KEY)).export({ type: 'spki', format: 'der' }).toString('base64url') === process.env.VITE_SERVER_SIGNING_PUBKEY?.trim()));
   await run('database', () => db()`select 1`);
-  await run('migrations', () => db()`select 'rate_limits'::regclass, 'channel_sessions'::regclass, 'users'::regclass, 'auth_otps'::regclass, 'api_logs'::regclass`);
+  await run('migrations', () => db()`select 'rate_limits'::regclass, 'channel_sessions'::regclass, 'users'::regclass, 'auth_otps'::regclass, 'api_logs'::regclass, 'webauthn_credentials'::regclass, 'team_alerts'::regclass`);
   await run('password_hashing', async () => (await import('./secrets.js')).hashPassword('health-check'));
   return res.status(Object.values(checks).every((v) => v === 'ok') ? 200 : 503).json(checks);
 }

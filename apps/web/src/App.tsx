@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { session } from './lib/api';
+import { navigate, registerWorker, viewFromHash } from './lib/nav';
+registerWorker();
 import { Icon, Logo } from './components/Icon';
 import AuthFlow from './pages/Auth';
 import Home from './pages/Home';
@@ -16,13 +18,16 @@ const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTim
 const NAV = [['home', 'Home', 'home'], ['markets', 'Crypto', 'swap'], ['history', 'Activity', 'list'], ['rewards', 'Rewards', 'plus'], ['settings', 'Settings', 'gear']] as const;
 
 function Shell() {
-  const [view, setView] = useState('home');
+  const [view, setView] = useState(viewFromHash);
+  useEffect(() => { const sync = () => { setView(viewFromHash()); window.scrollTo(0, 0); };
+    addEventListener('popstate', sync); addEventListener('zv:nav', sync); addEventListener('hashchange', sync);
+    return () => { removeEventListener('popstate', sync); removeEventListener('zv:nav', sync); removeEventListener('hashchange', sync); }; }, []);
   const cli = useQueryClient();
   useEffect(() => { // coming back from the payment page: show that order straight away
     const ref = new URLSearchParams(location.search).get('deposit');
-    if (ref && /^[A-Za-z0-9-]{8,60}$/.test(ref)) { setView('order:' + ref); history.replaceState(null, '', '/'); }
+    if (ref && /^[A-Za-z0-9-]{8,60}$/.test(ref)) { history.replaceState(null, '', '/#/' + encodeURIComponent('done:' + ref)); setView('done:' + ref); }
   }, []);
-  const go = (v: string) => { cli.invalidateQueries({ queryKey: ['wallet'] }); setView(v); window.scrollTo(0, 0); };
+  const go = (v: string) => { cli.invalidateQueries({ queryKey: ['wallet'] }); navigate(v); };
   const base = view.split(':')[0];
   const unread = useQuery({ queryKey: ['unread'], queryFn: () => get<{ unread: number }>('/api/notifications?limit=1'), refetchInterval: 30000 });
   return (
@@ -45,6 +50,7 @@ function Shell() {
         {view === 'history' && <History go={go} />}
         {view === 'settings' && <Settings go={go} />}
         {base === 'order' && <Order reference={view.slice(6)} go={go} />}
+        {base === 'done' && <Order key={view} reference={view.slice(5)} go={go} fresh />}
         {view === 'notifications' && <Notifications go={go} />}
         {view === 'rewards' && <Rewards go={go} />}
         {view === 'alerts' && <Alerts go={go} />}

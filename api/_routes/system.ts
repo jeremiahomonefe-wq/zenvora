@@ -20,6 +20,8 @@ export const systemRoutes: Route[] = [
     const o = await sql`delete from auth_otps where expires_at < now() - interval '1 day' returning 1`;
     const r = await sql`delete from rate_limits where window_start < now() - interval '1 day' returning 1`;
     await sql`delete from api_logs where created_at < now() - interval '14 days'`.catch(() => {});
+    const { getPrice } = await import('../_lib/prices.js');
+    for (const a of await sql`select code from assets where kind = 'crypto' and enabled`) await getPrice(a.code).catch(() => {});
     const reconciled = await reconcileOpen();
     const step = async <T,>(f: () => Promise<T>) => f().catch((e) => ({ error: String((e as Error).message) }));
     const referrals = await step(() => processAllReferrals(50));

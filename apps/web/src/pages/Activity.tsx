@@ -1,3 +1,4 @@
+import { shareReceipt } from '../lib/receipt';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Card, Page, Spin, Btn, Note } from '../components/ui';
@@ -43,18 +44,21 @@ export function History({ go }: { go: (v: string) => void }) {
 }
 
 const COPY: Record<string, string> = { PENDING: 'We’re processing this.', PROCESSING: 'We’re processing this.', UNKNOWN: 'We’re confirming the final result with our partner. Your money is safe.', INITIATED: 'Waiting for payment.', SUCCESSFUL: 'All done.', FAILED: 'This did not go through. Any money held has been returned.', REQUIRES_REVIEW: 'Our team is reviewing this. Your money is safe.', EXPIRED: 'This request expired.', CANCELLED: 'Cancelled.', REVERSED: 'Reversed.' };
-export function Order({ reference, go }: { reference: string; go: (v: string) => void }) {
+export function Order({ reference, go, fresh }: { reference: string; go: (v: string) => void; fresh?: boolean }) {
   const q = useQuery({ queryKey: ['tx', reference], queryFn: () => get<Tx & { feeKobo: string; timeline: { status: string; at: string }[] }>(`/api/transactions/${reference}`), refetchInterval: (s) => (['SUCCESSFUL', 'FAILED', 'EXPIRED', 'CANCELLED', 'REVERSED'].includes(s.state.data?.status ?? '') ? false : 4000) });
   if (q.isPending) return <Spin />;
   if (q.isError || !q.data) return <Page title="Your order" onBack={() => go('home')}><Card>{q.error ? errorText(q.error) : 'We couldn’t find that order.'}</Card></Page>;
   const t = q.data, done = ['SUCCESSFUL', 'FAILED', 'EXPIRED', 'CANCELLED', 'REVERSED'].includes(t.status);
   return (
-    <Page title="Your order" onBack={() => go('home')}>
+    <Page title={fresh ? (t.status === 'SUCCESSFUL' ? 'All done 🎉' : done ? 'Not completed' : 'Request received') : 'Your order'} onBack={() => go('home')}>
       <Card className="flex flex-col items-center gap-1 text-center"><span className={`mb-2 grid h-14 w-14 place-items-center rounded-full ${t.status === 'SUCCESSFUL' ? 'bg-emerald-500/15 text-emerald-600' : ['FAILED', 'EXPIRED', 'CANCELLED'].includes(t.status) ? 'bg-red-500/15 text-red-600' : 'bg-amber-500/15 text-amber-600'}`}><Icon n={t.status === 'SUCCESSFUL' ? 'check' : ['FAILED', 'EXPIRED', 'CANCELLED'].includes(t.status) ? 'x' : 'clock'} className="h-7 w-7" /></span><p className="text-3xl font-bold tracking-tight">{fmt(t.amountKobo, t.asset)}</p><p className="mt-1">{LABEL[t.type] ?? t.type} · <b>{STATUS[t.status] ?? t.status}</b></p><Note>{COPY[t.status] ?? ''}</Note></Card>
       <Card><ul className="flex flex-col gap-3">{t.timeline.map((e, i) => <li key={i} className="flex justify-between"><b>{STATUS[e.status] ?? e.status}</b><span className="text-neutral-500">{lagos(e.at)}</span></li>)}</ul></Card>
       {t.bank && <Note>To {t.bank} ••{t.last4}</Note>}
       {!done && <Note>You can safely close this screen. We’ll update this order when it’s complete.</Note>}
       <button onClick={() => navigator.clipboard?.writeText(t.reference)} className="card flex items-center justify-between gap-3 text-left text-sm"><span className="break-all text-neutral-500">{t.reference}</span><Icon n="copy" /></button>
+      <Btn tone="acc" onClick={() => shareReceipt(`${LABEL[t.type] ?? t.type} receipt`, [['Amount', fmt(t.amountKobo, t.asset)], ['Fee', fmt(t.feeKobo, t.asset)], ['Status', STATUS[t.status] ?? t.status], ...(t.bank ? [['To', `${t.bank} ••${t.last4}`] as [string, string]] : []), ['Date', lagos(t.createdAt)], ['Reference', t.reference]], t.reference)}><Icon n="send" />Share receipt</Btn>
+      {t.type === 'withdrawal' && done && <Btn tone="soft" onClick={() => go('withdraw')}>Withdraw again</Btn>}
+      {fresh && <Btn tone="soft" onClick={() => go('home')}>Back to home</Btn>}
       <Btn tone="soft" onClick={() => go('history')}>View all activity</Btn>
     </Page>
   );

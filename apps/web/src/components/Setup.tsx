@@ -92,6 +92,7 @@ export function Banks({ me }: { me: Me }) {
   const list = useQuery({ queryKey: ['payout'], queryFn: () => get<{ accounts: { id: string; bankName: string; last4: string; accountName: string; activeFrom: string; usable: boolean }[] }>('/api/payout-accounts') });
   const banks = useQuery({ queryKey: ['banks'], enabled: me.kycStatus === 'verified', queryFn: () => get<{ banks: { name: string; code: string }[] }>('/api/banks'), staleTime: 3600_000 });
   const [bank, setBank] = useState(''); const [acct, setAcct] = useState(''); const [pin, setPin] = useState('');
+  const who = useQuery({ queryKey: ['resolve', bank, acct], enabled: !!bank && acct.length === 10 && me.kycStatus === 'verified', queryFn: () => post<{ accountName: string; matches: boolean }>('/api/payout-accounts/resolve', { bank, account: acct }) });
   const add = useMutation({ mutationFn: () => secure('POST', '/api/payout-accounts', { bank, account: acct, pin }, true), onSuccess: () => { setAcct(''); setPin(''); qc.invalidateQueries({ queryKey: ['payout'] }); } });
   const del = useMutation({ mutationFn: (id: string) => secure('DELETE', `/api/payout-accounts/${id}`, { pin }, true), onSuccess: () => qc.invalidateQueries({ queryKey: ['payout'] }) });
   return (
@@ -101,9 +102,12 @@ export function Banks({ me }: { me: Me }) {
       {me.kycStatus !== 'verified' ? <Note>Verify your identity to add a bank account. The account name must match your verified name.</Note> : (<>
         <Select label="Bank" value={bank} onChange={(e) => setBank(e.target.value)}><option value="">Choose a bank</option>{banks.data?.banks.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</Select>
         <Input label="Account number" inputMode="numeric" value={acct} onChange={(e) => setAcct(digits(e.target.value, 10))} />
+        {who.isFetching && <Note>Checking account name…</Note>}
+        {who.data && <div className={`rounded-2xl p-3 text-sm ${who.data.matches ? 'bg-emerald-500/10' : 'bg-red-500/10'}`}><b>{who.data.accountName}</b><br />{who.data.matches ? 'Matches your verified name.' : 'This does not match your verified name, so it cannot be added.'}</div>}
+        <Err>{who.isError && errorText(who.error)}</Err>
         <Input label="Transaction PIN (to add or remove)" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 6))} />
         <Err>{(add.isError && errorText(add.error)) || (del.isError && errorText(del.error))}</Err>{add.isSuccess && <p role="status" className="text-sm text-acc">Added. It becomes usable after a short safety waiting period.</p>}
-        <Btn busy={add.isPending} disabled={!bank || acct.length !== 10 || pin.length < 4 || !me.pinSet} onClick={() => add.mutate()}>Add account</Btn>{!me.pinSet && <Note>Create a PIN first.</Note>}</>)}
+        <Btn busy={add.isPending} disabled={!bank || acct.length !== 10 || pin.length < 4 || !me.pinSet || !who.data?.matches} onClick={() => add.mutate()}>Add account</Btn>{!me.pinSet && <Note>Create a PIN first.</Note>}</>)}
     </Card>
   );
 }

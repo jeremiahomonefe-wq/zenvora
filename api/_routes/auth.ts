@@ -122,6 +122,7 @@ export const authRoutes: Route[] = [
     if (!u) throw new HttpError(400, 'invalid_code');
     await db()`update user_security set login_failed_count = 0, login_locked_until = null where user_id = ${u.id}`;
     await revokeAllSessions(u.id, 'password_reset');
+    await db()`delete from webauthn_credentials where user_id = ${u.id}`; // recovery removes passkeys an intruder may have added
     await audit('auth.password_reset', u.id, c);
     await notify(u.id, 'security', { event: 'password_reset' });
     return { ok: true };

@@ -63,6 +63,7 @@ export const MESSAGES: Record<string, string> = {
   service_paused: 'This service is paused for maintenance. Please try again later.',
   admin_exists: 'A team member with this email already exists.',
   self_change: 'You cannot change your own role or access. Ask another super admin.',
+  passkey_failed: 'We could not sign you in with a passkey. Use your password, or try again.',
   // other
   invalid_request: 'Some details are missing or incorrect. Check them and try again.',
   invalid_range: 'Check the dates. The start date must come before the end date.',

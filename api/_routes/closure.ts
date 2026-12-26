@@ -23,7 +23,7 @@ export const closureRoutes: Route[] = [
     await limit(`delete:${c.userId}`, 3, 3600);
     const sql = db();
     const [u] = await sql`select password_hash from users where id = ${c.userId!}`;
-    if (!(await verifyPassword(u.password_hash, b.password))) throw new HttpError(403, 'invalid_credentials');
+    if (!(await verifyPassword(u.password_hash, b.password))) throw new HttpError(403, 'invalid_credentials', 'Your password is incorrect.');
     const bl = await blockers(c.userId!);
     if (bl.length) throw new HttpError(409, 'closure_blocked', bl.join(' '));
     try { await sql`insert into account_deletion_requests (user_id, reason) values (${c.userId!}, ${b.reason ?? null})`; }

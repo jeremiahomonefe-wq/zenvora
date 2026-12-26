@@ -82,7 +82,7 @@ export const adminOpsRoutes: Route[] = [
     const sql = db(), a = after(q.cursor);
     const rows = await sql`select t.id::text as id, t.reference, t.type, t.status, t.asset, t.amount::text as amount, t.fee::text as fee, t.provider, t.provider_ref, t.created_at::text as ts, t.user_id::text as user_id, u.email
       from transactions t join users u on u.id = t.user_id where true
-      ${q.q ? sql`and (t.reference ilike ${q.q + '%'} or t.provider_ref = ${q.q})` : sql``} ${q.type ? sql`and t.type = ${q.type}` : sql``} ${q.status ? sql`and t.status = ${q.status}` : sql``} ${q.provider ? sql`and t.provider = ${q.provider}` : sql``}
+      ${q.q ? sql`and (t.reference ilike ${q.q + '%'} or t.provider_ref = ${q.q})` : sql``} ${q.type === 'crypto' ? sql`and t.type in ('buy','sell','crypto_deposit','crypto_withdrawal')` : q.type ? sql`and t.type = ${q.type}` : sql``} ${q.status ? sql`and t.status = ${q.status}` : sql``} ${q.provider ? sql`and t.provider = ${q.provider}` : sql``}
       ${q.email ? sql`and u.email = ${q.email.toLowerCase()}` : sql``} ${q.from ? sql`and t.created_at >= (${q.from}::date::timestamp at time zone 'Africa/Lagos')` : sql``} ${q.to ? sql`and t.created_at < ((${q.to}::date + 1)::timestamp at time zone 'Africa/Lagos')` : sql``}
       ${a ? sql`and (t.created_at, t.id) < (${a[0]}::timestamptz, ${a[1]}::uuid)` : sql``} order by t.created_at desc, t.id desc limit ${q.limit + 1}`;
     return { items: rows.slice(0, q.limit).map((r) => ({ reference: r.reference, type: r.type, status: r.status, asset: r.asset, amount: r.amount, fee: r.fee, provider: r.provider, providerRef: r.provider_ref, createdAt: r.ts, userId: r.user_id, email: mask(r.email) })), nextCursor: cursorOf(rows, q.limit) };
@@ -140,7 +140,7 @@ export const adminOpsRoutes: Route[] = [
     await limit(`admin:report:${c.adminId}`, 6, 60);
     const sql = db();
     const rows = await sql`select to_char(t.created_at at time zone 'Africa/Lagos', 'YYYY-MM-DD HH24:MI') as at, t.reference, t.user_id::text as user_id, t.type, t.status, t.provider, t.provider_ref, t.asset, t.amount::text as amount, t.fee::text as fee
-      from transactions t where t.created_at >= (${q.from}::date::timestamp at time zone 'Africa/Lagos') and t.created_at < ((${q.to}::date + 1)::timestamp at time zone 'Africa/Lagos') ${q.type ? sql`and t.type = ${q.type}` : sql``} order by t.created_at limit 50001`;
+      from transactions t where t.created_at >= (${q.from}::date::timestamp at time zone 'Africa/Lagos') and t.created_at < ((${q.to}::date + 1)::timestamp at time zone 'Africa/Lagos') ${q.type === 'crypto' ? sql`and t.type in ('buy','sell','crypto_deposit','crypto_withdrawal')` : q.type ? sql`and t.type = ${q.type}` : sql``} order by t.created_at limit 50001`;
     if (rows.length > 50000) throw new HttpError(413, 'range_too_large');
     const head = ['Date (Africa/Lagos)', 'Reference', 'User', 'Type', 'Status', 'Provider', 'Provider reference', 'Asset', 'Amount (minor units)', 'Fee (minor units)'];
     const csv = '\ufeff' + [head.map(csvText).join(','), ...rows.map((r) => [r.at, r.reference, r.user_id, r.type, r.status, r.provider, r.provider_ref, r.asset, r.amount, r.fee].map(csvText).join(','))].join('\r\n') + '\r\n';

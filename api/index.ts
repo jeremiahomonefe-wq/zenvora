@@ -7,6 +7,11 @@ import { limit } from './_lib/ratelimit.js';
 import { authenticate } from './_lib/session.js';
 import { openEnvelope, type Opened } from './_lib/channel.js';
 import { log } from './_lib/log.js';
+import { describe } from './_lib/messages.js';
+import { adminPageRoutes } from './_routes/adminPages.js';
+import { assertServiceOn } from './_lib/services.js';
+import { db } from './_lib/db.js';
+import { health } from './_lib/health.js';
 import { authRoutes } from './_routes/auth.js';
 import { accountRoutes } from './_routes/account.js';
 import { systemRoutes } from './_routes/system.js';
@@ -20,7 +25,7 @@ import { adminOpsRoutes } from './_routes/adminOps.js';
 import { closureRoutes } from './_routes/closure.js';
 import { authenticateAdmin } from './_lib/admin.js';
 
-const routes: Route[] = [...systemRoutes, ...authRoutes, ...accountRoutes, ...walletRoutes, ...tradeRoutes, ...kycRoutes, ...cryptoRoutes, ...adminRoutes, ...engagementRoutes, ...adminOpsRoutes, ...closureRoutes];
+const routes: Route[] = [...systemRoutes, ...authRoutes, ...accountRoutes, ...walletRoutes, ...tradeRoutes, ...kycRoutes, ...cryptoRoutes, ...adminRoutes, ...engagementRoutes, ...adminOpsRoutes, ...closureRoutes, ...adminPageRoutes];
 
 // One serverless function serves the whole API (1 of the 12 allowed on the free plan).
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -37,7 +42,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   if (req.method === 'OPTIONS') return res.status(204).end();
   const path = new URL(req.url ?? '/', 'http://x').pathname.replace(/\/$/, '');
+  if (path === '/api/health') return health(res); // before rate limiting, which itself needs the database
   let opened: Opened | undefined;
+  const started = Date.now();
+  // Best effort: a logging problem (or a missing migration) must never fail the request.
+  const record = async (status: number, errorCode: string | null, ip: string) => {
+    if (req.method === 'GET' && status < 400) return;
+    await Promise.resolve(db()`insert into api_logs (method, path, status, ms, code, request_id, ip) values (${req.method!}, ${path.slice(0, 200)}, ${status}, ${Date.now() - started}, ${errorCode}, ${rid}, ${ip})`).catch(() => {});
+  };
   try {
     const m = matchRoute(routes, req.method!, path);
     if (!m) throw new HttpError(404, 'not_found');
@@ -46,15 +58,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!route.webhook) await limit(`ip:${c.ip}`, 120, 60); // providers send bursts from a few IPs: never rate-limit webhooks
     if (route.auth) await authenticate(c);
     if (route.admin) await authenticateAdmin(c, route.admin);
+    await assertServiceOn(req.method!, path);
     if (route.secure) { opened = await openEnvelope(req.method!, path, req.body); c.body = opened.data; }
     const out = await route.handle(c);
-    if (req.method !== 'GET' || route.webhook) await flushOutbox(3).catch(() => {});   // send any queued emails
+    if ((req.method !== 'GET' && path !== '/api/channel/handshake') || route.webhook) await flushOutbox(3).catch(() => {});   // send any queued emails
     if (out === RAW) return;
+    await record(200, null, c.ip);
     return res.status(200).json(opened ? opened.seal(out) : out);
   } catch (e) {
-    const err = e instanceof HttpError ? e : new HttpError(500, 'internal_error', 'Something went wrong');
+    const err = e instanceof HttpError ? e : new HttpError(500, 'internal_error');
     if (!(e instanceof HttpError)) log('error', 'unhandled', { rid, path, e: String((e as Error)?.stack ?? e).split('\n')[0] });
+    await record(err.status, err.code, clientIp(req));
     if (err.extra?.retryAfter) res.setHeader('retry-after', String(err.extra.retryAfter));
-    return res.status(err.status).json({ error: { code: err.code, message: err.message, requestId: rid, ...(err.extra?.fields ? { fields: err.extra.fields } : {}) } });
+    return res.status(err.status).json({ error: { code: err.code, message: err.message === err.code ? describe(err.code, err.extra) : err.message, requestId: rid, ...(err.extra?.fields ? { fields: err.extra.fields } : {}) } });
   }
 }

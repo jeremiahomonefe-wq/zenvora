@@ -17,7 +17,7 @@ export default function Home({ go }: { go: (v: string) => void }) {
     <button onClick={() => go(to)} className="flex flex-col items-center gap-2 text-sm font-semibold"><span className="grid h-14 w-14 place-items-center rounded-[1.25rem] border border-black/10 bg-black/[.04] dark:border-white/10 dark:bg-panel"><Icon n={icon} /></span>{label}</button>
   );
   return (
-    <div className="mx-auto w-full max-w-xl md:max-w-3xl">
+    <div className="mx-auto w-full max-w-xl pt-14 md:max-w-3xl md:pt-0">
       <div className="grid gap-6 md:grid-cols-[1.3fr_1fr]">
         <section className="flex flex-col gap-4">
           <div className="relative overflow-hidden rounded-[1.75rem] border border-white/10 bg-gradient-to-br from-[#1d2726] to-[#060808] p-6 text-white shadow-lift">

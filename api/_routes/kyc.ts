@@ -30,6 +30,7 @@ export const kycRoutes: Route[] = [
     const r = await dojah({ secret: env.DOJAH_SECRET_KEY, appId: env.DOJAH_APP_ID, base: process.env.DOJAH_BASE }).verifyBvnSelfie({ bvn: b.bvn, selfieBase64: b.selfie, threshold: conf });
     if (r.outcome === 'config') { log('error', 'dojah_config_or_balance'); throw new HttpError(503, 'kyc_unavailable', 'Verification is temporarily unavailable.'); }
     if (r.outcome === 'unavailable') throw new HttpError(503, 'kyc_unavailable', 'Verification is temporarily unavailable. Try again shortly.');
+    if (['not_found', 'bad_image', 'no_match'].includes(r.outcome)) await sql`insert into audit_logs (actor_type, actor_id, action, meta) values ('user', ${c.userId!}, 'kyc.failed', ${sql.json({ reason: r.outcome })})`;
     if (r.outcome === 'not_found') throw new HttpError(400, 'bvn_not_found');
     if (r.outcome === 'bad_image') throw new HttpError(400, 'bad_image', 'We could not read that photo. Use good light and face the camera.');
     if (r.outcome === 'no_match') throw new HttpError(400, 'selfie_no_match', 'Your photo did not match the BVN record. Try again in good light.');

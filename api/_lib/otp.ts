@@ -14,7 +14,8 @@ export async function issueOtp(addr: string, purpose: OtpPurpose) {
   const c = newOtp();
   await sql`update auth_otps set consumed_at = now() where email = ${addr} and purpose = ${purpose} and consumed_at is null`;
   await sql`insert into auth_otps (email, purpose, code_hash, expires_at) values (${addr}, ${purpose}, ${otpHash(addr, purpose, c)}, now() + interval '10 minutes')`;
-  await sendMail(addr, 'Your Zenvora code', otpMail(c, WHY[purpose]));
+  try { await sendMail(addr, 'Your Zenvora code', otpMail(c, WHY[purpose])); }
+  catch (e) { await sql`delete from auth_otps where email = ${addr} and purpose = ${purpose} and consumed_at is null`; throw e; } // no cooldown for a code that never left
 }
 
 export async function checkOtp(addr: string, purpose: OtpPurpose, given: string) {

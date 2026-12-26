@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Btn, Card, Err, Input, Note, Row, Select } from '../components/ui';
-import { Logo } from '../components/Icon';
-import { errorText, secure } from '../lib/api';
+import { Icon, Logo } from '../components/Icon';
+import { errorText, failure, secure } from '../lib/api';
+import { Campaigns, Report, Services, Team } from './AdminPages';
 import { decToInt, decimals, fmt, intToDec, lagos } from '../lib/format';
 
 type Def = { key: string; label: string; group: string; unit: string; min: number; max: number; help: string; value: number | null; editable: boolean };
@@ -9,8 +10,8 @@ const SCALE: Record<string, number> = { kobo: 2, bps: 2, usdt_micro: 6, usdc_mic
 const UNIT: Record<string, string> = { kobo: '₦', bps: '%', usdt_micro: 'USDT', usdc_micro: 'USDC', hours: 'hours', minutes: 'minutes', count: '', percent: '%' };
 const scale = (u: string) => SCALE[u] ?? 0;
 const H = (t: string, json = false) => ({ authorization: `Bearer ${t}`, ...(json ? { 'content-type': 'application/json' } : {}) });
-const adminGet = async <T,>(path: string, token: string): Promise<T> => { const r = await fetch(path, { headers: H(token) }); const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j?.error?.code ?? 'request_failed'), { status: r.status }); return j; };
-const adminPost = async <T,>(path: string, token: string, body?: unknown): Promise<T> => { const r = await fetch(path, { method: 'POST', headers: H(token, true), body: JSON.stringify(body ?? {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j?.error?.code ?? 'request_failed'), { status: r.status }); return j; };
+const adminGet = async <T,>(path: string, token: string): Promise<T> => { const r = await fetch(path, { headers: H(token) }); const j = await r.json(); if (!r.ok) throw failure(r.status, j); return j; };
+export const adminPost = async <T,>(path: string, token: string, body?: unknown): Promise<T> => { const r = await fetch(path, { method: 'POST', headers: H(token, true), body: JSON.stringify(body ?? {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw failure(r.status, j); return j; };
 const money = (m: string, a: string) => fmt(m, a);
 
 export default function AdminApp() {
@@ -31,20 +32,43 @@ export default function AdminApp() {
   );
 }
 
-const TABS = ['Overview', 'Users', 'Transactions', 'Reconciliation', 'Support', 'Assets', 'Closures', 'Settings', 'Audit'] as const;
+const MENU: [string, [string, string][]][] = [
+  ['', [['dashboard', 'Dashboard'], ['notifications', 'Notifications']]],
+  ['Customers', [['customers-all', 'All customers'], ['customers-verified', 'Verified'], ['customers-pending', 'Pending'], ['customers-nodebit', 'No debit'], ['kyc', 'Pending KYC']]],
+  ['Transactions', [['tx-all', 'All transactions'], ['tx-deposit', 'Deposits'], ['tx-withdrawal', 'Withdrawals'], ['tx-buy', 'Buys'], ['tx-sell', 'Sells'], ['tx-review', 'Needs review'], ['tx-analytics', 'Analytics']]],
+  ['Crypto', [['crypto-overview', 'Overview'], ['crypto-users', 'Crypto users'], ['tx-crypto', 'Crypto transactions'], ['crypto-pnl', 'Crypto profit & loss'], ['assets', 'Coins']]],
+  ['Finance', [['org-ledger', 'Organization ledger'], ['ledger-audit', 'Ledger audit'], ['pnl', 'Profit & loss'], ['fees', 'Fee configuration'], ['recon', 'Reconciliation']]],
+  ['Operations', [['services', 'Service control'], ['api-logs', 'API logs'], ['campaigns', 'Campaigns'], ['support', 'Support'], ['closures', 'Closures']]],
+  ['Administration', [['team', 'Team'], ['audit', 'Audit'], ['settings', 'Settings']]],
+];
 function Dashboard({ token, role }: { token: string; role: string }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Overview');
+  const [view, setView] = useState('dashboard'); const [open, setOpen] = useState(false);
+  const go = (v: string) => { setView(v); setOpen(false); window.scrollTo(0, 0); };
+  const title = MENU.flatMap((g) => g[1]).find(([id]) => id === view)?.[1];
+  const tx = view.startsWith('tx-') && view !== 'tx-analytics' ? view.slice(3) : '';
+  const nav = MENU.map(([group, items]) => <div key={group} className="mb-3">{group && <p className="px-3 py-1 text-xs font-bold text-neutral-500">{group}</p>}
+    {items.map(([id, label]) => <button key={id} onClick={() => go(id)} aria-current={view === id ? 'page' : undefined} className={`block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold ${view === id ? 'bg-ink text-white dark:bg-white dark:text-ink' : ''}`}>{label}</button>)}</div>);
   return (
-    <div className="mx-auto max-w-6xl">
-      <div className="mb-4 flex gap-1 overflow-x-auto rounded-full bg-black/5 p-1 dark:bg-white/10">{TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={`h-10 flex-none rounded-full px-4 text-sm font-semibold ${tab === t ? 'bg-ink text-white dark:bg-white dark:text-ink' : ''}`}>{t}</button>)}</div>
-      {tab === 'Overview' && <Overview token={token} />}{tab === 'Users' && <Users token={token} role={role} />}{tab === 'Transactions' && <Txs token={token} role={role} />}
-      {tab === 'Reconciliation' && <Recon token={token} role={role} />}{tab === 'Support' && <SupportInbox token={token} />}{tab === 'Assets' && <Assets token={token} role={role} />}{tab === 'Closures' && <Closures token={token} role={role} />}{tab === 'Settings' && <Settings token={token} role={role} />}{tab === 'Audit' && <Audit token={token} />}
+    <div className="mx-auto max-w-7xl md:flex md:gap-6">
+      <aside className="hidden w-56 flex-none md:block"><nav>{nav}</nav></aside>
+      {open && <div className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setOpen(false)}>
+        <nav className="h-full w-72 max-w-[85%] overflow-y-auto bg-paper p-4 dark:bg-night" onClick={(e) => e.stopPropagation()}><button className="mb-3 px-3 text-sm font-semibold underline" onClick={() => setOpen(false)}>Close menu</button>{nav}</nav></div>}
+      <main className="min-w-0 flex-1">
+        <div className="mb-4 flex items-center gap-3">
+          <button className="grid h-11 w-11 place-items-center rounded-full bg-black/5 dark:bg-white/10 md:hidden" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}><Icon n="menu" /></button>
+          <h1 className="text-2xl font-bold">{title}</h1></div>
+        {tx ? <Txs key={view} token={token} role={role} type={tx === 'all' || tx === 'review' ? '' : tx} status={tx === 'review' ? 'REQUIRES_REVIEW' : ''} />
+        : view === 'recon' ? <Recon token={token} role={role} /> : view === 'support' ? <SupportInbox token={token} /> : view === 'assets' ? <Assets token={token} role={role} />
+        : view === 'closures' ? <Closures token={token} role={role} /> : view === 'audit' ? <Audit token={token} /> : view === 'fees' || view === 'settings' ? <Settings key={view} token={token} role={role} fees={view === 'fees'} />
+        : view === 'services' ? <Services token={token} role={role} /> : view === 'team' ? <Team token={token} role={role} /> : view === 'campaigns' ? <Campaigns token={token} role={role} />
+        : <Report key={view} name={view} token={token} role={role} go={go} />}
+      </main>
     </div>
   );
 }
 
 /** Sensitive actions: a fresh emailed code is required on top of the session. */
-function Confirm({ token, label, disabled, run }: { token: string; label: string; disabled?: boolean; run: (code: string) => Promise<void> }) {
+export function Confirm({ token, label, disabled, run }: { token: string; label: string; disabled?: boolean; run: (code: string) => Promise<void> }) {
   const [sent, setSent] = useState(false); const [code, setCode] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [ok, setOk] = useState('');
   const go = async (f: () => Promise<void>) => { setBusy(true); setErr(''); try { await f(); } catch (e) { setErr(errorText(e)); } finally { setBusy(false); } };
   return (<div className="flex flex-col gap-2">{!sent ? <Btn disabled={disabled} busy={busy} onClick={() => go(async () => { await adminPost('/api/admin/step-up', token); setSent(true); })}>{label} (get code)</Btn> : (<>
@@ -52,38 +76,15 @@ function Confirm({ token, label, disabled, run }: { token: string; label: string
     <Btn tone="acc" busy={busy} disabled={code.length !== 6} onClick={() => go(async () => { await run(code); setOk('Done.'); setSent(false); setCode(''); })}>Confirm</Btn></>)}
     <Err>{err}</Err>{ok && <p role="status" className="text-sm text-acc">{ok}</p>}</div>);
 }
-function Table({ cols, rows, onRow }: { cols: [string, (r: any) => ReactNode][]; rows: any[]; onRow?: (r: any) => void }) {
+export function Table({ cols, rows, onRow }: { cols: [string, (r: any) => ReactNode][]; rows: any[]; onRow?: (r: any) => void }) {
   if (!rows.length) return <Note>Nothing to show.</Note>;
   return (<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-neutral-500">{cols.map(([h]) => <th key={h} className="whitespace-nowrap px-2 py-2 font-semibold">{h}</th>)}</tr></thead>
     <tbody>{rows.map((r, i) => <tr key={i} onClick={() => onRow?.(r)} className={`border-t border-black/10 dark:border-white/10 ${onRow ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/5' : ''}`}>{cols.map(([h, f]) => <td key={h} className="whitespace-nowrap px-2 py-2">{f(r)}</td>)}</tr>)}</tbody></table></div>);
 }
-const Badge = ({ s }: { s: string }) => <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${['SUCCESSFUL', 'active', 'verified', 'resolved'].includes(s) ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : ['FAILED', 'suspended', 'REQUIRES_REVIEW', 'restricted'].includes(s) ? 'bg-red-500/15 text-red-700 dark:text-red-300' : 'bg-black/5 dark:bg-white/10'}`}>{s}</span>;
-const useGet = <T,>(path: string, token: string, deps: unknown[] = []) => { const [d, setD] = useState<T | null>(null); const [e, setE] = useState(''); const [n, setN] = useState(0); useEffect(() => { setE(''); adminGet<T>(path, token).then(setD).catch((x) => setE(errorText(x))); }, [path, token, n, ...deps]); return { d, e, reload: () => setN((v) => v + 1) }; };
+export const Badge = ({ s }: { s: string }) => <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${['SUCCESSFUL', 'active', 'verified', 'resolved'].includes(s) ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : ['FAILED', 'suspended', 'REQUIRES_REVIEW', 'restricted'].includes(s) ? 'bg-red-500/15 text-red-700 dark:text-red-300' : 'bg-black/5 dark:bg-white/10'}`}>{s}</span>;
+export const useGet = <T,>(path: string, token: string, deps: unknown[] = []) => { const [d, setD] = useState<T | null>(null); const [e, setE] = useState(''); const [n, setN] = useState(0); useEffect(() => { setE(''); adminGet<T>(path, token).then(setD).catch((x) => setE(errorText(x))); }, [path, token, n, ...deps]); return { d, e, reload: () => setN((v) => v + 1) }; };
 
-function Overview({ token }: { token: string }) {
-  const { d, e } = useGet<any>('/api/admin/overview', token);
-  if (e) return <Err>{e}</Err>; if (!d) return <Note>Loading…</Note>;
-  const by = (s: string) => d.transactionsByStatus.find((x: any) => x.status === s)?.n ?? 0;
-  const Stat = ({ k, v, warn }: { k: string; v: ReactNode; warn?: boolean }) => <Card className={warn ? '!border-red-500/50' : ''}><p className="text-sm text-neutral-500">{k}</p><p className="text-2xl font-bold">{v}</p></Card>;
-  return (<div className="flex flex-col gap-4">
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4"><Stat k="Registered users" v={d.users.total} /><Stat k="Verified users" v={d.users.verified} /><Stat k="Active (30 days)" v={d.users.active30} /><Stat k="Pending withdrawals" v={`${d.pendingWithdrawals.n}`} />
-      <Stat k="Successful" v={by('SUCCESSFUL')} /><Stat k="Pending / processing" v={by('PENDING') + by('PROCESSING') + by('INITIATED')} /><Stat k="Failed" v={by('FAILED')} /><Stat k="Needs review" v={by('REQUIRES_REVIEW') + by('UNKNOWN')} warn={by('REQUIRES_REVIEW') + by('UNKNOWN') > 0} /></div>
-    <div className="grid gap-4 md:grid-cols-2">
-      <Card><b>Successful volume</b><Table cols={[['Type', (r) => r.type], ['Asset', (r) => r.asset], ['Count', (r) => r.n], ['Volume', (r) => money(r.volume, r.asset)], ['Fees', (r) => money(r.fees, r.asset)]]} rows={d.successfulVolume} /></Card>
-      <Card><b>Revenue (fees earned)</b>{d.revenue.length ? d.revenue.map((r: any) => <Row key={r.asset} k={r.asset} v={<b>{money(r.balance, r.asset)}</b>} />) : <Note>No fees collected yet.</Note>}
-        <p className="mt-3"><b>Provider settlement</b></p><Table cols={[['Account', (r) => r.kind.replace('_', ' ')], ['Asset', (r) => r.asset], ['Ledger position', (r) => money(r.balance, r.asset)]]} rows={d.providerPositions} />
-        <Note>Positions are what our ledger says should be held at each provider. Compare them with provider dashboards in Reconciliation.</Note></Card></div>
-    <div className="grid grid-cols-3 gap-3"><Stat k="Failed webhooks" v={d.failedWebhooks} warn={d.failedWebhooks > 0} /><Stat k="Open support" v={d.openSupport} /><Stat k="Last reconciliation" v={d.lastReconciliation ? `${d.lastReconciliation.summary.critical} critical` : 'never run'} warn={!!d.lastReconciliation?.summary.critical} /></div></div>);
-}
-
-function Users({ token, role }: { token: string; role: string }) {
-  const [q, setQ] = useState(''); const [sel, setSel] = useState('');
-  const { d, e } = useGet<any>(`/api/admin/users?${q ? `q=${encodeURIComponent(q)}` : ''}`, token);
-  return (<div className="grid gap-4 md:grid-cols-[1fr_1.2fr]"><Card className="flex flex-col gap-3"><Input label="Search" placeholder="Full email, username or user id" value={q} onChange={(x) => setQ(x.target.value.trim())} /><Err>{e}</Err>
-    <Table cols={[['User', (r) => <span><b>{r.username ?? '—'}</b><br /><small className="text-neutral-500">{r.email}</small></span>], ['Status', (r) => <Badge s={r.status} />], ['KYC', (r) => <Badge s={r.kyc} />]]} rows={d?.users ?? []} onRow={(r) => setSel(r.id)} />{d && <Note>{d.hint}</Note>}</Card>
-    {sel ? <UserPanel token={token} role={role} id={sel} key={sel} /> : <Card><Note>Select a user.</Note></Card>}</div>);
-}
-function UserPanel({ token, role, id }: { token: string; role: string; id: string }) {
+export function UserPanel({ token, role, id }: { token: string; role: string; id: string }) {
   const [reveal, setReveal] = useState(false); const { d, e, reload } = useGet<any>(`/api/admin/users/${id}${reveal ? '?reveal=1' : ''}`, token, [reveal]);
   const [status, setStatus] = useState('restricted'); const [reason, setReason] = useState('');
   const [dir, setDir] = useState('credit'); const [asset, setAsset] = useState('NGN'); const [amt, setAmt] = useState(''); const [why, setWhy] = useState(''); const [key] = useState(() => crypto.randomUUID());
@@ -96,23 +97,23 @@ function UserPanel({ token, role, id }: { token: string; role: string; id: strin
     <b>Balances</b><Table cols={[['Asset', (r) => r.asset], ['Account', (r) => r.kind.replace('user_', '')], ['Balance', (r) => money(r.balance, r.asset)]]} rows={d.balances} />
     <b>Recent activity</b><Table cols={[['When', (r) => lagos(r.created_at)], ['Type', (r) => r.type], ['Status', (r) => <Badge s={r.status} />], ['Amount', (r) => money(r.amount, r.asset)], ['Ref', (r) => r.reference]]} rows={d.recentTransactions} />
     {['super_admin', 'operations', 'compliance'].includes(role) && <div className="flex flex-col gap-2 border-t border-black/10 pt-3 dark:border-white/10"><b>Change account status</b>
-      <Select label="New status" value={status} onChange={(x) => setStatus(x.target.value)}><option value="active">Active</option><option value="restricted">Restricted (can sign in, cannot move money)</option><option value="suspended">Suspended (signed out everywhere)</option></Select>
+      <Select label="New status" value={status} onChange={(x) => setStatus(x.target.value)}><option value="active">Active</option><option value="restricted">No debit (can sign in, cannot move money out)</option><option value="suspended">Suspended (signed out everywhere)</option></Select>
       <Input label="Reason (recorded in the audit log)" value={reason} onChange={(x) => setReason(x.target.value)} /><Confirm token={token} label="Change status" disabled={reason.trim().length < 5} run={async (code) => { await secure('POST', `/api/admin/users/${id}/status`, { status, reason, code }, false, token); reload(); }} /></div>}
     {['super_admin', 'finance'].includes(role) && <div className="flex flex-col gap-2 border-t border-black/10 pt-3 dark:border-white/10"><b>Balance adjustment</b><Note>A separate, recorded ledger transaction. Posted history is never edited.</Note>
       <div className="grid grid-cols-3 gap-2"><Select label="Direction" value={dir} onChange={(x) => setDir(x.target.value)}><option value="credit">Credit</option><option value="debit">Debit</option></Select><Select label="Asset" value={asset} onChange={(x) => setAsset(x.target.value)}>{['NGN', 'USDT', 'USDC', 'BTC'].map((c) => <option key={c}>{c}</option>)}</Select><Input label="Amount" inputMode="decimal" value={amt} onChange={(x) => setAmt(x.target.value)} /></div>
       <Input label="Reason (10+ characters, recorded)" value={why} onChange={(x) => setWhy(x.target.value)} /><Confirm token={token} label="Post adjustment" disabled={!minor || minor === '0' || why.trim().length < 10} run={async (code) => { await secure('POST', '/api/admin/adjustments', { userId: id, asset, direction: dir, amount: minor, reason: why, idempotencyKey: key, code }, false, token); reload(); }} /></div>}</Card>);
 }
 
-function Txs({ token, role }: { token: string; role: string }) {
-  const [f, setF] = useState({ q: '', type: '', status: '', provider: '', email: '', from: '', to: '' }); const [sel, setSel] = useState('');
+function Txs({ token, role, type, status }: { token: string; role: string; type: string; status: string }) {
+  const [f, setF] = useState({ q: '', type, status, provider: '', email: '', from: '', to: '' }); const [sel, setSel] = useState('');
   const qs = Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   const { d, e } = useGet<any>(`/api/admin/transactions?${qs}`, token); const set = (k: string) => (x: any) => setF({ ...f, [k]: x.target.value.trim() });
   return (<div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]"><Card className="flex flex-col gap-3">
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-4"><Input label="Reference" value={f.q} onChange={set('q')} /><Select label="Type" value={f.type} onChange={set('type')}><option value="">All</option>{['deposit', 'withdrawal', 'buy', 'sell', 'crypto_deposit', 'crypto_withdrawal', 'reward', 'adjustment'].map((t) => <option key={t}>{t}</option>)}</Select>
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-4"><Input label="Reference" value={f.q} onChange={set('q')} /><Select label="Type" value={f.type} onChange={set('type')}><option value="">All</option>{['crypto', 'deposit', 'withdrawal', 'buy', 'sell', 'crypto_deposit', 'crypto_withdrawal', 'reward', 'adjustment'].map((t) => <option key={t}>{t}</option>)}</Select>
       <Select label="Status" value={f.status} onChange={set('status')}><option value="">All</option>{['PENDING', 'PROCESSING', 'UNKNOWN', 'SUCCESSFUL', 'FAILED', 'REQUIRES_REVIEW', 'EXPIRED'].map((t) => <option key={t}>{t}</option>)}</Select>
       <Select label="Provider" value={f.provider} onChange={set('provider')}><option value="">All</option><option>korapay</option><option>bitnob</option><option>zenvora</option></Select>
       <Input label="User email (exact)" value={f.email} onChange={set('email')} /><Input label="From" type="date" value={f.from} onChange={set('from')} /><Input label="To" type="date" value={f.to} onChange={set('to')} />
-      <div className="flex items-end"><Btn tone="soft" onClick={async () => { const r = await fetch(`/api/admin/reports/transactions?from=${f.from || new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)}&to=${f.to || new Date().toISOString().slice(0, 10)}${f.type ? `&type=${f.type}` : ''}`, { headers: H(token) }); if (!r.ok) return; const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = 'zenvora-transactions.csv'; a.click(); }}>Export CSV</Btn></div></div>
+      <div className="flex items-end">{f.type !== 'crypto' && <Btn tone="soft" onClick={async () => { const r = await fetch(`/api/admin/reports/transactions?from=${f.from || new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)}&to=${f.to || new Date().toISOString().slice(0, 10)}${f.type ? `&type=${f.type}` : ''}`, { headers: H(token) }); if (!r.ok) return; const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = 'zenvora-transactions.csv'; a.click(); }}>Export CSV</Btn>}</div></div>
     <Err>{e}</Err><Table cols={[['When', (r) => lagos(r.createdAt)], ['Type', (r) => r.type], ['Status', (r) => <Badge s={r.status} />], ['Amount', (r) => money(r.amount, r.asset)], ['Provider', (r) => r.provider], ['Reference', (r) => r.reference]]} rows={d?.items ?? []} onRow={(r) => setSel(r.reference)} /></Card>
     {sel ? <TxPanel token={token} role={role} refId={sel} key={sel} /> : <Card><Note>Select a transaction to see its history, provider records and ledger entries.</Note></Card>}</div>);
 }
@@ -200,7 +201,7 @@ function Audit({ token }: { token: string }) {
   return (<Card><b>Audit log</b><Note>Append-only. Nobody can edit or delete these records.</Note><Err>{e}</Err><Table cols={[['When', (r) => lagos(r.created_at)], ['Who', (r) => `${r.actor_type}${r.actor_id ? ' ' + String(r.actor_id).slice(0, 8) : ''}`], ['Action', (r) => <b>{r.action}</b>], ['Target', (r) => r.target ?? '—'], ['Details', (r) => <span className="text-xs text-neutral-500">{JSON.stringify(r.meta).slice(0, 90)}</span>]]} rows={d?.items ?? []} /></Card>);
 }
 
-function Settings({ token, role }: { token: string; role: string }) {
+function Settings({ token, role, fees }: { token: string; role: string; fees: boolean }) {
   const [defs, setDefs] = useState<Def[]>([]); const [draft, setDraft] = useState<Record<string, string>>({});
   const [step, setStep] = useState<'edit' | 'confirm'>('edit'); const [code, setCode] = useState(''); const [err, setErr] = useState(''); const [ok, setOk] = useState(''); const [busy, setBusy] = useState(false);
   const load = () => adminGet<{ settings: Def[] }>('/api/admin/settings', token).then((r) => { setDefs(r.settings); setDraft({}); }).catch((e) => setErr(errorText(e)));
@@ -211,10 +212,10 @@ function Settings({ token, role }: { token: string; role: string }) {
   const n = Object.keys(changes.out).length;
   const send = async () => { setBusy(true); setErr(''); try { await adminPost('/api/admin/step-up', token); setStep('confirm'); } catch (e) { setErr(errorText(e)); } finally { setBusy(false); } };
   const save = async () => { setBusy(true); setErr(''); try { await secure('PUT', '/api/admin/settings', { changes: changes.out, code }, false, token); setOk(`Saved ${n} change${n > 1 ? 's' : ''}. New fees apply to new quotes and transactions only.`); setStep('edit'); setCode(''); await load(); } catch (e) { setErr(errorText(e)); } finally { setBusy(false); } };
-  const groups = [...new Set(defs.map((d) => d.group))];
+  const groups = [...new Set(defs.map((d) => d.group))].filter((g) => (g === 'Fees') === fees);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <Card><b>Fees, limits and security settings</b><Note>Signed in as {role.replace('_', ' ')}. Every change needs a fresh emailed code and is recorded in the audit log.</Note></Card>
+      <Card><b>{fees ? 'Fee configuration' : 'Limits, security and rewards'}</b><Note>Signed in as {role.replace('_', ' ')}. Every change needs a fresh emailed code and is recorded in the audit log.</Note></Card>
       {groups.map((g) => <Card key={g} className="flex flex-col gap-4"><h2 className="text-lg font-bold">{g}</h2>
         {defs.filter((d) => d.group === g).map((d) => { const cur = d.value === null ? '' : intToDec(d.value, scale(d.unit)); const shown = draft[d.key] ?? cur;
           return <div key={d.key}><Input label={`${d.label} (${UNIT[d.unit]})`} inputMode="decimal" disabled={!d.editable} value={shown} onChange={(e) => setDraft({ ...draft, [d.key]: e.target.value })}

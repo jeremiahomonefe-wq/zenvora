@@ -24,6 +24,7 @@ export function describe(n: Note): { title: string; body: string } {
     const hit = table[T]?.[S]; if (hit) return { title: hit[0], body: hit[1] };
     return { title: 'Transaction update', body: `Your ${label(T)} of ${amt} is now ${S.toLowerCase().replace('_', ' ')}.` };
   }
+  if (n.kind === 'system' && d.title) return { title: String(d.title), body: String(d.body) };
   if (n.kind === 'security') {
     const ev: Record<string, [string, string]> = {
       new_device: ['New sign-in', `A new device (${d.device ?? 'unknown'}) signed in to your account.`], password_reset: ['Password changed', 'Your password was reset and all devices were signed out.'],

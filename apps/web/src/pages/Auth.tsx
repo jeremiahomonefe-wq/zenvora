@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Icon, Logo } from '../components/Icon';
-import { device, errorText, secure, session } from '../lib/api';
+import { Eye } from '../components/ui';
+import { device, errorText, secure, session, warmChannel } from '../lib/api';
 
 type Step = 'welcome' | 'signin' | 'register' | 'otp' | 'forgot' | 'reset';
 const EMAIL = /^\S+@\S+\.\S+$/;
@@ -19,11 +20,13 @@ function Sheet({ title, onBack, children }: { title: string; onBack?: () => void
   );
 }
 const Field = (p: React.InputHTMLAttributes<HTMLInputElement> & { icon: 'mail' | 'lock' | 'user'; label: string }) => {
-  const { icon, label, ...rest } = p;
+  const { icon, label, type, ...rest } = p;
+  const [show, setShow] = useState(false), secret = type === 'password';
   return (
     <label className="flex items-center gap-3 rounded-2xl border border-white/20 bg-black/30 px-4 focus-within:border-white">
       <Icon n={icon} className="h-5 w-5 text-white/70" />
-      <input aria-label={label} placeholder={label} {...rest} className="h-14 min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-white/40" />
+      <input aria-label={label} placeholder={label} {...rest} type={secret && show ? 'text' : type} className="h-14 min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-white/40" />
+      {secret && <Eye show={show} onClick={() => setShow(!show)} />}
     </label>
   );
 };
@@ -36,6 +39,7 @@ export default function AuthFlow() {
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [note, setNote] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const codeRef = useRef<HTMLInputElement>(null);
+  useEffect(warmChannel, []); // handshake early so the first sign-in is quick
 
   useEffect(() => { if (cooldown <= 0) return; const t = setTimeout(() => setCooldown(cooldown - 1), 1000); return () => clearTimeout(t); }, [cooldown]);
   useEffect(() => { if (step === 'otp' || step === 'reset') codeRef.current?.focus(); }, [step]);
@@ -52,13 +56,14 @@ export default function AuthFlow() {
     const ref = new URLSearchParams(location.search).get('ref') ?? sessionStorage.getItem('zv_ref');
     await secure('POST', '/api/auth/register', { email, password, ...(username ? { username } : {}), ...(ref && /^[A-Za-z0-9]{6,12}$/.test(ref) ? { ref } : {}) }); setCooldown(60); go('otp');
   }); };
-  const onVerify = (e: FormEvent) => { e.preventDefault(); run(async () => { finish(await secure('POST', '/api/auth/verify-email', { email, code, device: device() })); }); };
+  const onVerify = (e: FormEvent) => { e.preventDefault(); run(async () => { finish(await secure('POST', '/api/auth/verify-email', { email, password, code, device: device() })); }); };
   const onForgot = (e: FormEvent) => { e.preventDefault(); run(async () => { await secure('POST', '/api/auth/password/forgot', { email }); setCooldown(60); go('reset'); setNote('If that email has an account, a code is on its way.'); }); };
   const onReset = (e: FormEvent) => { e.preventDefault(); run(async () => { await secure('POST', '/api/auth/password/reset', { email, code, newPassword }); setPassword(''); setCode(''); go('signin'); setNote('Password updated. Sign in with the new one.'); }); };
   const resend = () => run(async () => { await secure('POST', step === 'reset' ? '/api/auth/password/forgot' : '/api/auth/login', step === 'reset' ? { email } : { email, password, device: device() }).catch((x) => { if ((x as Error).message !== 'email_not_verified') throw x; }); setCooldown(60); });
 
   const msg = (<>{note && <p className="text-sm text-acc-glow" role="status">{note}</p>}{err && <p className="text-sm text-red-300" role="alert">{err}</p>}</>);
   const emailOk = EMAIL.test(email);
+  const hint = (show: boolean, text: string) => show && <p className="text-sm text-white/60">{text}</p>;
   const codeBoxes = (
     <div className="relative" onClick={() => codeRef.current?.focus()}>
       <div className="grid grid-cols-6 gap-2" aria-hidden>{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className={`grid h-16 place-items-center rounded-2xl border text-2xl font-semibold ${i === code.length ? 'border-white' : 'border-white/20'}`}>{code[i] ?? ''}</div>)}</div>
@@ -84,6 +89,8 @@ export default function AuthFlow() {
           <form onSubmit={onSignIn} className="flex flex-col gap-3">
             <Field icon="mail" label="Email address" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
             <Field icon="lock" label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            {hint(!!email && !emailOk, 'Enter a full email address, like name@example.com.')}
+            {hint(!!password && password.length < 10, 'Passwords have at least 10 characters.')}
             {msg}
             <button className="pill pill-acc" disabled={busy || !emailOk || password.length < 10}>{busy ? 'Signing in…' : 'Sign in'}</button>
           </form>
@@ -97,6 +104,9 @@ export default function AuthFlow() {
             <Field icon="mail" label="Email address" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
             <Field icon="user" label="Username (optional)" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} />
             <Field icon="lock" label="Password (10+ characters)" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            {hint(!!email && !emailOk, 'Enter a full email address, like name@example.com.')}
+            {hint(!!username && !/^[a-z0-9_]{3,24}$/.test(username), 'Usernames are 3 to 24 characters: small letters, numbers or _.')}
+            {hint(!!password && password.length < 10, `Add ${10 - password.length} more characters to your password.`)}
             {msg}
             <button className="pill pill-acc" disabled={busy || !emailOk || password.length < 10 || (!!username && !/^[a-z0-9_]{3,24}$/.test(username))}>{busy ? 'Creating…' : 'Continue'}</button>
           </form>

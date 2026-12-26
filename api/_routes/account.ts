@@ -20,7 +20,7 @@ export const accountRoutes: Route[] = [
     const b = parse(z.object({ password: z.string().max(128), pin: z.string().regex(/^\d{4,6}$/), currentPin: z.string().regex(/^\d{4,6}$/).optional() }), c.body);
     await limit(`pinset:${c.userId}`, 5, 900);
     const [u] = await db()`select u.email, u.password_hash, s.pin_hash from users u join user_security s on s.user_id = u.id where u.id = ${c.userId!}`;
-    if (!(await verifyPassword(u.password_hash, b.password))) throw new HttpError(403, 'invalid_credentials');
+    if (!(await verifyPassword(u.password_hash, b.password))) throw new HttpError(403, 'invalid_credentials', 'Your password is incorrect.');
     const changing = !!u.pin_hash;
     if (changing) { if (!b.currentPin) throw new HttpError(400, 'current_pin_required'); await assertPin(c.userId!, b.currentPin); }
     const hash = await hashPin(b.pin);

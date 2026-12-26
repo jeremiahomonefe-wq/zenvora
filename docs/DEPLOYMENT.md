@@ -4,7 +4,7 @@ Do this first in a **staging** copy (separate Supabase project, separate Vercel 
 
 ## 1. Database (Supabase)
 1. Create a project. Copy the **pooled** connection string (transaction mode, port 6543) for `DATABASE_URL`.
-2. In the SQL editor run, in order: `supabase/migrations/0001` to `0009`.
+2. In the SQL editor run, in order: `supabase/migrations/0001` to `0010`.
 3. Run each script in `supabase/tests/` (`financial`, `trading`, `crypto`, `operations`, `closure`, `assets`). Each ends with a NOTICE saying all checks passed, and rolls back. **Do not continue if any fails.**
 4. Confirm backups: check what your Supabase plan includes. If it has no point-in-time recovery, schedule your own regular database dump and test a restore.
 5. Do not expose the service-role key anywhere. The app connects with the database URL from the server only.
@@ -17,6 +17,9 @@ Do this first in a **staging** copy (separate Supabase project, separate Vercel 
 2. Plan: **Hobby is non-commercial.** Use Pro before taking customer funds. The code needs no change either way: it uses 2 functions and 1 daily cron.
 3. Deploy. Open the site: you should see the welcome screen. `GET /api/me` without signing in should answer `401`.
 4. Verify the two platform assumptions listed in `docs/TESTING.md` (rewrite keeps the original URL; the Bitnob webhook receives the raw body).
+
+### Check the setup
+Open `https://YOUR-DOMAIN/api/health`. Every item should read `ok`. It never shows secret values.
 
 ### If the Vercel build fails
 | Error | Cause and fix |

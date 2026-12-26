@@ -19,6 +19,7 @@ export const systemRoutes: Route[] = [
     const ch = await sql`delete from channel_sessions where expires_at < now() returning 1`;
     const o = await sql`delete from auth_otps where expires_at < now() - interval '1 day' returning 1`;
     const r = await sql`delete from rate_limits where window_start < now() - interval '1 day' returning 1`;
+    await sql`delete from api_logs where created_at < now() - interval '14 days'`.catch(() => {});
     const reconciled = await reconcileOpen();
     const step = async <T,>(f: () => Promise<T>) => f().catch((e) => ({ error: String((e as Error).message) }));
     const referrals = await step(() => processAllReferrals(50));

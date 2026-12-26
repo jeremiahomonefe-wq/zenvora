@@ -60,7 +60,7 @@ export async function createDeposit(user: { id: string; email: string; name: str
   const r = await kora().initCharge({ reference: tx.reference, amountMajor: toMajor(amount), email: user.email, name: user.name,
     redirectUrl: `${env.APP_ORIGIN}/?deposit=${tx.reference}`, notificationUrl: `${env.APP_ORIGIN}/api/webhooks/korapay` });
   if (r.outcome === 'rejected') { await sql`select set_tx_status(${tx.id}, 'FAILED', 'system', ${sql.json({ reason: 'init_rejected' })})`; throw new HttpError(502, 'provider_rejected'); }
-  if (r.outcome === 'unknown') throw new HttpError(503, 'provider_unavailable', 'Payment provider did not respond. Retry with the same request.');
+  if (r.outcome === 'unknown') throw new HttpError(503, 'provider_unavailable');
   await sql`insert into deposits (transaction_id, provider, provider_ref, checkout_url, expires_at) values (${tx.id}, 'korapay', ${tx.reference}, ${r.checkoutUrl}, now() + interval '24 hours')`;
   await sql`select set_tx_status(${tx.id}, 'PENDING', 'system')`;
   return { reference: tx.reference, checkoutUrl: r.checkoutUrl };

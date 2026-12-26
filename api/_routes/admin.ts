@@ -17,6 +17,7 @@ export const adminRoutes: Route[] = [
   { method: 'POST', path: '/api/admin/login', secure: true, async handle(c) {
     const b = parse(z.object({ email, password: z.string().max(128) }), c.body);
     await limit(`admin:ip:${c.ip}`, 10, 900); await limit(`admin:email:${b.email}`, 5, 900);
+    await db()`update admin_users set failed_count = 0, locked_until = null where email = ${b.email} and locked_until < now()`;
     const [a] = await db()`select id, password_hash, status, locked_until from admin_users where email = ${b.email}`;
     if (!a) { await burnPasswordTime(b.password); return { ok: true }; }
     if (a.status !== 'active' || (a.locked_until && new Date(a.locked_until) > new Date())) return { ok: true };

@@ -1,3 +1,4 @@
+import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 import { db } from './db.js';
 import { env } from './env.js';
@@ -8,9 +9,12 @@ const CHANNEL_TTL_MS = 30 * 60_000, MAX_SKEW_MS = 60_000;
 
 export async function handshake(body: unknown) {
   const { clientPub } = parse(z.object({ clientPub: z.string().min(80).max(120) }), body);
-  let h; try { h = serverHandshake(clientPub, env.SERVER_SIGNING_KEY); } catch { throw new HttpError(400, 'bad_key'); }
+  const signingKey = env.SERVER_SIGNING_KEY, wrapMaster = env.CHANNEL_WRAP_KEY;
+  createPrivateKey(signingKey); // a broken server key is our fault: fail as a logged 500, not as a bad client key
+  if (wrapMaster.length !== 32) throw new Error('CHANNEL_WRAP_KEY must be 32 bytes, base64');
+  let h; try { h = serverHandshake(clientPub, signingKey); } catch { throw new HttpError(400, 'bad_key'); }
   const exp = new Date(Date.now() + CHANNEL_TTL_MS);
-  await db()`insert into channel_sessions (id, key_wrapped, expires_at) values (${h.sid}, ${wrapKey(env.CHANNEL_WRAP_KEY, h.key, h.sid)}, ${exp})`;
+  await db()`insert into channel_sessions (id, key_wrapped, expires_at) values (${h.sid}, ${wrapKey(wrapMaster, h.key, h.sid)}, ${exp})`;
   return { ...h.response, expiresAt: exp.toISOString() };
 }
 

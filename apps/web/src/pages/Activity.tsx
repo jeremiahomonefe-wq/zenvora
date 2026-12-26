@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Card, Page, Select, Spin, Btn, Note } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { get } from '../lib/api';
+import { get, errorText } from '../lib/api';
 import { fmt, lagos } from '../lib/format';
 
 export type Tx = { reference: string; type: string; status: string; asset: string; amountKobo: string; createdAt: string; bank?: string; last4?: string };
@@ -43,7 +43,7 @@ const COPY: Record<string, string> = { PENDING: 'We’re processing this.', PROC
 export function Order({ reference, go }: { reference: string; go: (v: string) => void }) {
   const q = useQuery({ queryKey: ['tx', reference], queryFn: () => get<Tx & { feeKobo: string; timeline: { status: string; at: string }[] }>(`/api/transactions/${reference}`), refetchInterval: (s) => (['SUCCESSFUL', 'FAILED', 'EXPIRED', 'CANCELLED', 'REVERSED'].includes(s.state.data?.status ?? '') ? false : 4000) });
   if (q.isPending) return <Spin />;
-  if (q.isError || !q.data) return <Page title="Your order" onBack={() => go('home')}><Card>We couldn’t find that order.</Card></Page>;
+  if (q.isError || !q.data) return <Page title="Your order" onBack={() => go('home')}><Card>{q.error ? errorText(q.error) : 'We couldn’t find that order.'}</Card></Page>;
   const t = q.data, done = ['SUCCESSFUL', 'FAILED', 'EXPIRED', 'CANCELLED', 'REVERSED'].includes(t.status);
   return (
     <Page title="Your order" onBack={() => go('home')}>

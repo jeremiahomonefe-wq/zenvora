@@ -13,7 +13,7 @@ export type Route = { method: string; path: string; auth?: boolean; secure?: boo
 export const clientIp = (req: VercelRequest) => String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || 'unknown';
 export function parse<T extends z.ZodTypeAny>(schema: T, v: unknown): z.infer<T> {
   const r = schema.safeParse(v);
-  if (!r.success) throw new HttpError(400, 'invalid_request', 'Invalid request', { fields: r.error.issues.map((i) => i.path.join('.')) });
+  if (!r.success) throw new HttpError(400, 'invalid_request', undefined, { fields: r.error.issues.map((i) => i.path.join('.')) });
   return r.data;
 }
 export function cookie(req: VercelRequest, name: string) {

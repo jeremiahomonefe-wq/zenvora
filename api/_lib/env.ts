@@ -1,7 +1,8 @@
-const req = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`Missing env ${k}`); return v; };
+// Dashboards keep pasted quotes and spaces literally, which silently breaks keys, so strip them.
+const req = (k: string) => { const v = process.env[k]?.trim().replace(/^(["'])([\s\S]*)\1$/, '$2'); if (!v) throw new Error(`Missing env ${k}`); return v; };
 export const env = {
   get DATABASE_URL() { return req('DATABASE_URL'); },
-  get APP_ORIGIN() { return req('APP_ORIGIN'); },
+  get APP_ORIGIN() { return req('APP_ORIGIN').replace(/\/+$/, ''); },
   get ACCESS_JWT_SECRET() { return req('ACCESS_JWT_SECRET'); },
   get CHANNEL_WRAP_KEY() { return Buffer.from(req('CHANNEL_WRAP_KEY'), 'base64'); },
   get SERVER_SIGNING_KEY() { return req('SERVER_SIGNING_KEY').replace(/\\n/g, '\n'); },

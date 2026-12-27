@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dojah } from '../api/_lib/dojah.ts';
 import { SETTINGS, validateSetting } from '../api/_lib/settings.ts';
-import { bitnob } from '../api/_lib/bitnob.ts';
 
 const dj = (res: { status: number; body?: unknown } | Error, seen?: (u: string, i: any) => void) => dojah({ secret: 'sk', appId: 'app', minConfidence: 85,
   f: (async (u: string, i: any) => { seen?.(u, i); if (res instanceof Error) throw res; return new Response(JSON.stringify(res.body ?? {}), { status: res.status }); }) as unknown as typeof fetch });
@@ -41,27 +40,6 @@ test('admin settings: values are validated server-side and by role', () => {
   assert.equal((validateSetting('payout.provider', 1, 'super_admin') as any).reason, 'unknown_setting');   // anything off the list is locked
   assert.equal((validateSetting('pin.max_attempts', 2, 'super_admin') as any).ok, false);       // cannot weaken PIN lock below 3
   assert.ok(SETTINGS.every((d) => d.min <= d.max && d.roles.length > 0));
-});
-
-const bn = (res: { status: number; body?: unknown } | Error) => bitnob({ clientId: 'c', secret: 's',
-  f: (async () => { if (res instanceof Error) throw res; return new Response(JSON.stringify(res.body ?? {}), { status: res.status }); }) as unknown as typeof fetch });
-const w = { to: 'TXyz', amount: '5000000', currency: 'USDT', chain: 'tron', reference: 'ZV-CW-1' };
-const st = (status: string, http = 201) => ({ status: http, body: { data: { status } } });
-test('crypto withdrawal outcomes (also used as the status check on retry)', async () => {
-  assert.equal((await bn(st('pending')).withdraw(w)).outcome, 'pending');
-  assert.equal((await bn(st('completed')).withdraw(w)).outcome, 'completed');
-  assert.equal((await bn(st('failed')).withdraw(w)).outcome, 'failed');
-  assert.equal((await bn(st('completed', 409)).withdraw(w)).outcome, 'completed');          // duplicate reference returns the original
-  assert.equal((await bn({ status: 409 }).withdraw(w)).outcome, 'unknown');                  // unreadable: never guess
-  for (const s of [400, 402, 422]) assert.equal((await bn({ status: s, body: { detail: 'x' } }).withdraw(w)).outcome, 'rejected', String(s));
-  for (const s of [401, 429, 500, 503]) assert.equal((await bn({ status: s }).withdraw(w)).outcome, 'unknown', String(s));
-  assert.equal((await bn(new Error('timeout')).withdraw(w)).outcome, 'unknown');
-  assert.equal((await bn({ status: 200, body: { data: {} } }).withdraw(w)).outcome, 'unknown');
-});
-test('deposit address creation needs an address in the answer', async () => {
-  assert.equal((await bn({ status: 200, body: { data: { address: 'TAbc' } } }).createAddress({ chain: 'tron', reference: 'r' })).address, 'TAbc');
-  await assert.rejects(bn({ status: 200, body: { data: {} } }).createAddress({ chain: 'tron', reference: 'r' }), /address_unavailable/);
-  await assert.rejects(bn({ status: 500 }).createAddress({ chain: 'tron', reference: 'r' }), /address_unavailable/);
 });
 
 const sf = (res: { status: number; body?: unknown } | Error, seen?: (u: string, i: any) => void) => dojah({ secret: 'sk', appId: 'app', f: (async (u: string, i: any) => { seen?.(u, i); if (res instanceof Error) throw res; return new Response(JSON.stringify(res.body ?? {}), { status: res.status }); }) as unknown as typeof fetch });

@@ -1,5 +1,5 @@
 export type Theme = 'system' | 'light' | 'dark';
-export const getTheme = () => (localStorage.getItem('zv_theme') as Theme) || 'system';
+export const getTheme = () => (localStorage.getItem('zv_theme') as Theme) || 'dark';
 const media = matchMedia('(prefers-color-scheme: dark)');
 export function applyTheme(t: Theme = getTheme()) {
   localStorage.setItem('zv_theme', t);

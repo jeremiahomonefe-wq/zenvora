@@ -19,8 +19,9 @@ export async function health(res: VercelResponse) {
   await run('MAIL_FROM', () => env.MAIL_FROM);
   await run('SERVER_SIGNING_KEY', () => createPrivateKey(env.SERVER_SIGNING_KEY));
   await run('signing_key_pair', () => need(createPublicKey(createPrivateKey(env.SERVER_SIGNING_KEY)).export({ type: 'spki', format: 'der' }).toString('base64url') === process.env.VITE_SERVER_SIGNING_PUBKEY?.trim()));
+  for (const k of ['ANCHOR_API_KEY', 'ANCHOR_BASE_URL', 'ANCHOR_SOURCE_ACCOUNT_ID', 'ANCHOR_WEBHOOK_TOKEN', 'QUIDAX_API_KEY', 'QUIDAX_WEBHOOK_SECRET'] as const) await run(k, () => env[k]);
   await run('database', () => db()`select 1`);
-  await run('migrations', () => db()`select 'rate_limits'::regclass, 'channel_sessions'::regclass, 'users'::regclass, 'auth_otps'::regclass, 'api_logs'::regclass, 'webauthn_credentials'::regclass, 'team_alerts'::regclass, 'transaction_notes'::regclass`);
+  await run('migrations', () => db()`select 'rate_limits'::regclass, 'channel_sessions'::regclass, 'users'::regclass, 'auth_otps'::regclass, 'api_logs'::regclass, 'webauthn_credentials'::regclass, 'team_alerts'::regclass, 'transaction_notes'::regclass, 'reserved_accounts'::regclass, 'quidax_accounts'::regclass`);
   await run('password_hashing', async () => (await import('./secrets.js')).hashPassword('health-check'));
   return res.status(Object.values(checks).every((v) => v === 'ok') ? 200 : 503).json(checks);
 }

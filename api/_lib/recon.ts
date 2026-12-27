@@ -5,7 +5,7 @@ const cap = <T,>(a: T[]) => a.slice(0, 100);
 export async function ledgerMovement() {
   const rows = await db()`select j.provider, e.asset, sum(case when e.side = 'D' then e.amount else -e.amount end)::text as net
     from ledger_entries e join ledger_accounts a on a.id = e.account_id join ledger_journals j on j.id = e.journal_id
-    where a.kind in ('provider_clearing','trade_clearing') and j.provider in ('korapay','bitnob') group by j.provider, e.asset`;
+    where a.kind in ('provider_clearing','trade_clearing') and j.provider in ('anchor','quidax') group by j.provider, e.asset`;
   return rows.map((r) => ({ provider: r.provider as string, asset: r.asset as string, net: r.net as string }));
 }
 
@@ -15,10 +15,10 @@ export async function runReconciliation(runBy: string) {
   const [unbalanced, drift, providerPaidNotCredited, creditedWithoutProvider, amountMismatch, stuck, review, dupRefs, failedHooks, fees, unverified, supportOpen] = await Promise.all([
     sql`select journal_id::text, asset from ledger_entries group by journal_id, asset having sum(case side when 'D' then amount else -amount end) <> 0`,
     sql`select id::text, balance::text, computed::text from ledger_balance_drift`,
-    sql`select p.provider, p.provider_ref, p.status as provider_status, t.status as our_status, t.type, t.amount::text from provider_transactions p join transactions t on t.reference = p.provider_ref
+    sql`select p.provider, p.provider_ref, p.status as provider_status, t.status as our_status, t.type, t.amount::text from provider_transactions p join transactions t on t.reference = p.provider_ref or t.provider_ref = p.provider_ref
         where p.status = 'success' and t.status not in ('SUCCESSFUL','REQUIRES_REVIEW','REVERSED') order by t.created_at desc`,
-    sql`select t.reference, t.type, t.amount::text, t.created_at from transactions t where t.provider = 'korapay' and t.status = 'SUCCESSFUL' and t.type in ('deposit','withdrawal')
-        and not exists (select 1 from provider_transactions p where p.provider_ref = t.reference and p.status = 'success') order by t.created_at desc`,
+    sql`select t.reference, t.type, t.amount::text, t.created_at from transactions t where t.provider = 'anchor' and t.status = 'SUCCESSFUL' and t.type in ('deposit','withdrawal')
+        and not exists (select 1 from provider_transactions p where (p.provider_ref = t.reference or p.provider_ref = t.provider_ref) and p.status = 'success') order by t.created_at desc`,
     sql`select t.reference, t.type, t.amount::text as ours, p.amount::text as provider from provider_transactions p join transactions t on t.reference = p.provider_ref
         where p.amount is not null and p.amount <> t.amount and t.type in ('deposit','withdrawal')`,
     sql`select reference, type, status, amount::text, created_at from transactions where status in ('INITIATED','PENDING','PROCESSING','UNKNOWN') and created_at < now() - interval '24 hours' order by created_at`,

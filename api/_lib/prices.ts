@@ -2,17 +2,18 @@ import { db } from './db.js';
 import { HttpError } from './http.js';
 import { parseUnits } from './money.js';
 import { notify } from './notify.js';
-import { bn } from './trading.js';
+import { qx } from './providers.js';
 
-// Price of 1 unit of the asset in kobo, from a real Bitnob quote. Cached for 60 seconds to protect the API.
+// Price of 1 unit of the asset in kobo, from a real Quidax quote (never confirmed). Cached for 60 seconds to protect the API.
 export async function getPrice(asset = 'USDT') {
   const sql = db();
   const [c] = await sql`select price_kobo::text as p, fetched_at from price_cache where asset = ${asset}`;
   if (c && Date.now() - new Date(c.fetched_at).getTime() < 60_000) return { asset, priceKobo: c.p as string, fetchedAt: c.fetched_at as string, stale: false };
   try {
-    const q = await bn().createQuote({ base: asset, quote: 'NGN', side: 'sell', quantity: '1' });
-    if (q.receiveCurrency !== 'NGN') throw new Error('bad_currency');
-    const kobo = parseUnits(q.receiveQuantity, 2);
+    const size = asset === 'BTC' ? { q: '0.01', per: 100n, div: 1n } : { q: '100', per: 1n, div: 100n }; // tiny quotes can fall below provider minimums
+    const q = await qx().quote(asset, 'NGN', size.q);
+    if (q.toCurrency !== 'NGN') throw new Error('bad_currency');
+    const kobo = (parseUnits(q.toAmount.replace(/(\.\d{2})\d+$/, '$1'), 2) * size.per) / size.div;
     if (kobo <= 0n) throw new Error('bad_price');
     await sql`insert into price_cache (asset, price_kobo, fetched_at) values (${asset}, ${kobo.toString()}, now()) on conflict (asset) do update set price_kobo = excluded.price_kobo, fetched_at = now()`;
     await sql`insert into price_history (asset, price_kobo) select ${asset}, ${kobo.toString()} where not exists (select 1 from price_history where asset = ${asset} and at > now() - interval '15 minutes')`.catch(() => {});

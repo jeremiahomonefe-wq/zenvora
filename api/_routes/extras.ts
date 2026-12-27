@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertPin } from '../_lib/pin.js';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import { db } from '../_lib/db.js';
 import { env } from '../_lib/env.js';
@@ -8,7 +9,7 @@ import { hashPassword, verifyPassword, decryptField } from '../_lib/secrets.js';
 import { createSession, ACCESS_TTL } from '../_lib/session.js';
 import { notify } from '../_lib/notify.js';
 import { PUSH_HOST } from '../_lib/alerts.js';
-import { kora } from '../_lib/payments.js';
+import { bank as anchorApi } from '../_lib/providers.js';
 import { namesMatch } from '../_lib/names.js';
 
 const password = z.string().min(10).max(128), uuid = z.string().uuid();
@@ -126,7 +127,7 @@ export const extraRoutes: Route[] = [
     await limit(`resolve:${c.userId}`, 10, 3600);
     const [k] = await db()`select status, verified_full_name_enc from kyc_records where user_id = ${c.userId!}`;
     if (k?.status !== 'verified') throw new HttpError(403, 'kyc_required'); // stops anonymous name look-ups
-    const r = await kora().resolveAccount(b.bank, b.account);
+    const r = await anchorApi().resolveAccount(b.bank, b.account);
     if (!r) throw new HttpError(400, 'account_not_found');
     return { accountName: r.accountName, matches: namesMatch(r.accountName, decryptField(k.verified_full_name_enc, `kyc:name:${c.userId}`)) };
   } },
@@ -136,3 +137,11 @@ export const extraRoutes: Route[] = [
     return { points: rows.reverse() };
   } },
 ];
+
+// App lock: confirms the transaction PIN when the app is reopened. Wrong tries count towards the same PIN lockout.
+extraRoutes.push({ method: 'POST', path: '/api/security/pin/verify', auth: true, secure: true, async handle(c) {
+  const { pin } = parse(z.object({ pin: z.string().regex(/^\d{4,6}$/) }), c.body);
+  await limit(`pinlock:${c.userId}`, 15, 900);
+  await assertPin(c.userId!, pin);
+  return { ok: true };
+} });

@@ -19,25 +19,27 @@ const plain = (minor: bigint, asset: string) => intToDec(minor < 0n ? 0n : minor
 const Chip = ({ on, ...p }: { on?: boolean; children: any; onClick: () => void }) => <button type="button" {...p} className={`h-10 flex-none rounded-xl px-3 text-sm font-semibold ${on ? 'bg-acc text-white' : 'bg-black/5 dark:bg-white/10'}`} />;
 const CATEGORIES = [['food', 'Food', '🍕'], ['groceries', 'Groceries', '🍎'], ['bills', 'Bills', '💡'], ['family', 'Family', '👪'], ['savings', 'Savings', '🏦'], ['business', 'Business', '💼']] as const;
 
+type Va = { accountNumber: string; accountName: string; bankName: string };
 export function TopUp({ go }: { go: Go }) {
-  const [open, setOpen] = useState(false); const [amt, setAmt] = useState(''); const key = useKey(); const limits = useLimits();
-  const kobo = decToInt(amt, 2), min = BigInt(limits.data?.limits['deposit.min_kobo'] ?? '0');
-  const m = useMutation({ mutationFn: () => post<{ checkoutUrl: string }>('/api/deposits', { amountKobo: kobo }, { 'Idempotency-Key': key.get() }), onSuccess: (r) => { window.location.href = r.checkoutUrl; } });
-  const pick = (v: string) => { setAmt(v); key.renew(); m.reset(); };
+  const qc = useQueryClient(); const me = useMe(); const [copied, setCopied] = useState(false); const [setup, setSetup] = useState(false);
+  const q = useQuery({ queryKey: ['va'], queryFn: () => get<{ account: Va | null }>('/api/virtual-account') });
+  const make = useMutation({ mutationFn: () => post<{ account: Va }>('/api/virtual-account', {}), onSuccess: (r) => qc.setQueryData(['va'], r) });
+  const a = q.data?.account;
+  const copy = () => navigator.clipboard?.writeText(a!.accountNumber).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
+  const share = () => (navigator.share ? navigator.share({ text: `${a!.bankName}\n${a!.accountNumber}\n${a!.accountName}` }).catch(() => {}) : copy());
   return (
     <Page title="Add money" onBack={() => go('home')}>
-      <Item icon="bank" title="Bank transfer or card" sub="Pay on our partner’s secure checkout page" onClick={() => setOpen(true)} />
-      <Panel className="flex flex-col gap-3"><p className="text-sm font-semibold text-neutral-500">Quick add</p><div className="grid grid-cols-4 gap-2">{['1000', '5000', '20000', '50000'].map((v) => <Chip key={v} onClick={() => { pick(v); setOpen(true); }}>₦{Number(v) / 1000}k</Chip>)}</div></Panel>
-      <div className="flex items-center gap-3 text-sm text-neutral-400"><span className="h-px flex-1 bg-black/10 dark:bg-white/10" />OR<span className="h-px flex-1 bg-black/10 dark:bg-white/10" /></div>
+      {q.isPending ? <Spin /> : q.isError ? <Err>{errorText(q.error)}</Err> : a ? <>
+        <Panel className="flex flex-col gap-4"><div className="flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-acc/15 text-acc"><Icon n="bank" /></span><span><b className="block">Bank transfer</b><small className="text-neutral-500">From any bank app or USSD</small></span></div>
+          <div><small className="text-neutral-500">Your {a.bankName} account number</small><p className="text-4xl font-extrabold tracking-wide">{a.accountNumber.replace(/(\d{3})(\d{3})(\d+)/, '$1 $2 $3')}</p><small className="text-neutral-500">{a.accountName}</small></div>
+          <div className="grid grid-cols-2 gap-3"><button onClick={copy} className="h-14 rounded-full bg-acc/15 font-bold text-acc">{copied ? 'Copied' : 'Copy number'}</button><button onClick={share} className="h-14 rounded-full bg-acc font-bold text-white">Share details</button></div></Panel>
+        <Note>Money sent to this account is added to your balance automatically, usually within minutes. It is yours alone.</Note>
+      </> : <Panel className="flex flex-col items-center gap-3 !py-8 text-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-acc/15 text-acc"><Icon n="bank" className="h-7 w-7" /></span><b className="text-lg">Get your own account number</b><Note>Transfer to it from any bank to fund your wallet.</Note>
+        <Err>{make.isError && errorText(make.error)}</Err>
+        {me.data?.kycStatus === 'verified' ? <Btn tone="acc" busy={make.isPending} onClick={() => make.mutate()}>Create my account number</Btn> : <Btn tone="acc" onClick={() => setSetup(true)}>Verify identity first</Btn>}</Panel>}
       <Item tint icon="down" title="Receive crypto" sub="Deposit coins, then sell them for Naira" onClick={() => go('markets')} />
-      <Item icon="doc" title="Top-up history" sub="Check the status of a payment" onClick={() => go('history')} />
-      {open && <Modal title="Add money" onClose={() => setOpen(false)}>
-        <p className="text-center text-4xl font-bold">₦{amt || '0'}</p>
-        <Note>Minimum {fmt(min, 'NGN')}</Note>
-        <Keypad value={amt} onChange={pick} />
-        <Err>{m.isError && errorText(m.error)}</Err>
-        <Btn tone="acc" busy={m.isPending} disabled={!kobo || BigInt(kobo) < min || kobo === '0'} onClick={() => m.mutate()}>Continue to payment</Btn>
-      </Modal>}
+      <Item icon="doc" title="Top-up history" sub="See money you have received" onClick={() => go('history')} />
+      {setup && <SetupModal onClose={() => setSetup(false)} />}
     </Page>
   );
 }
@@ -131,7 +133,7 @@ export function Trade({ go, start, asset }: { go: Go; start: 'buy' | 'sell'; ass
       {!quote ? <Btn tone="acc" disabled={!minor || minor === '0' || over} busy={q.isPending} onClick={() => q.mutate()}>Get quote</Btn> : <Btn tone="soft" onClick={reset}>Change amount</Btn>}
       {quote && <Modal title="Your quote" onClose={reset}>
         <Panel className="flex flex-col gap-3"><Row k="You send" v={fmt(quote.sendAmount, quote.sendAsset)} /><Row k="Our fee" v={fmt(quote.feeAmount, quote.sendAsset)} /><Row k="Rate" v={quote.quotedPrice} /><Row k="You receive" v={fmt(quote.receiveAmount, quote.receiveAsset)} strong /></Panel>
-        <span className="h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/10"><span className="block h-full bg-acc transition-all" style={{ width: `${Math.min(100, (left / 30) * 100)}%` }} /></span>
+        <span className="h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/10"><span className="block h-full bg-acc transition-all" style={{ width: `${Math.min(100, (left / 15) * 100)}%` }} /></span>
         <Note>{left > 0 ? `Price held for ${left}s` : 'This price has expired.'}</Note><Err>{c.isError && errorText(c.error)}</Err>
         {left > 0 ? <Btn tone="acc" busy={c.isPending} onClick={() => c.mutate()}>Confirm conversion</Btn> : <Btn onClick={() => q.mutate()}>Get a new quote</Btn>}
       </Modal>}

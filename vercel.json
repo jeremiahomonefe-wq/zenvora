@@ -1,8 +1,8 @@
 {
   "rewrites": [
     {
-      "source": "/api/webhooks/bitnob",
-      "destination": "/api/bitnob-webhook"
+      "source": "/api/webhooks/:provider",
+      "destination": "/api/provider-webhook"
     },
     {
       "source": "/admin",

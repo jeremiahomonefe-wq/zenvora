@@ -98,7 +98,7 @@ export function Statements({ go }: { go: Go }) {
 type Conv = { id: string; category: string; subject: string; status: string; last_message_at: string; last_body: string };
 const FAQ = [
   ['Why do I need to verify my identity?', 'It protects your account and is needed before you can add a bank account. You enter your BVN and take a quick face photo.'],
-  ['My top-up is not showing', 'It appears once the payment company confirms it. Open the order under Activity. If it stays pending, send us the reference.'],
+  ['My top-up is not showing', 'Transfers to your account number usually arrive within minutes. If yours has not, send us the amount, time and sending bank.'],
   ['Why is my new bank account not usable yet?', 'New accounts have a short safety waiting period, so a thief cannot withdraw straight away.'],
   ['I forgot my password', 'Sign out, tap “Forgot password?” and use the code we email you.'],
   ['I did not get a code', 'Check spam. Wait one minute before asking again. There is a limit of five codes an hour.'],

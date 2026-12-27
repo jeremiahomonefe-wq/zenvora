@@ -12,10 +12,11 @@ import { Receive, SendCrypto, TopUp, Trade, Withdraw } from './pages/Money';
 import { Alerts, Notifications, Rewards, Statements, Support } from './pages/Engage';
 import Markets, { CoinPage } from './pages/Markets';
 import { get } from './lib/api';
+import { Fab, PinLock, Splash } from './components/Screens';
 import { useQuery } from '@tanstack/react-query';
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000, refetchOnWindowFocus: false } } });
-const NAV = [['home', 'Home', 'home'], ['markets', 'Crypto', 'swap'], ['history', 'Activity', 'list'], ['rewards', 'Rewards', 'plus'], ['settings', 'Settings', 'gear']] as const;
+const NAV = [['home', 'Home', 'home'], ['markets', 'Crypto', 'swap'], ['history', 'Activity', 'list'], ['rewards', 'Rewards', 'plus'], ['settings', 'Account', 'user']] as const;
 
 function Shell() {
   const [view, setView] = useState(viewFromHash);
@@ -58,6 +59,7 @@ function Shell() {
         {view === 'statements' && <Statements go={go} />}
         {base === 'support' && <Support go={go} id={view.includes(':') ? view.slice(8) : undefined} />}
       </main>
+      {view === 'home' && <Fab go={go} />}
       <nav className="fixed inset-x-0 bottom-0 z-10 flex justify-around border-t border-black/10 bg-paper/90 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur dark:border-white/10 dark:bg-night/90 md:hidden">
         {NAV.map(([id, label, icon]) => <button key={id} onClick={() => go(id)} className={`flex w-20 flex-col items-center gap-1 py-1 text-xs font-semibold ${base === id || (id === 'markets' && base === 'coin') ? 'text-acc' : 'text-neutral-500'}`}><Icon n={icon} />{label}</button>)}
       </nav>
@@ -67,7 +69,12 @@ function Shell() {
 
 export default function App() {
   const [state, setState] = useState<'loading' | 'out' | 'in'>('loading');
-  useEffect(() => { session.onChange((s) => setState(s ? 'in' : 'out')); session.restore(); }, []);
-  if (state === 'loading') return <div className="grid min-h-screen place-items-center bg-black text-white"><Logo className="h-16 w-16 animate-pulse" /></div>;
-  return <QueryClientProvider client={qc}>{state === 'in' ? <Shell /> : <AuthFlow />}</QueryClientProvider>;
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    let booting = true;
+    session.onChange((s) => { if (!s) { setLocked(false); qc.clear(); } else if (booting) setLocked(true); setState(s ? 'in' : 'out'); });
+    Promise.resolve(session.restore()).finally(() => { booting = false; }); // only a reopened session is locked, not a fresh sign-in
+  }, []);
+  if (state === 'loading') return <Splash />;
+  return <QueryClientProvider client={qc}>{state !== 'in' ? <AuthFlow /> : locked ? <PinLock onOpen={() => setLocked(false)} /> : <Shell />}</QueryClientProvider>;
 }

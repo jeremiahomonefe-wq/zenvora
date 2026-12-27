@@ -4,8 +4,8 @@ import { Icon } from '../components/Icon';
 import { ChangePassword, Devices, Passkeys, PushToggle } from '../components/Security';
 import { applyTheme, getTheme, type Theme } from '../lib/theme';
 import { canInstall, isInstalled, promptInstall } from '../lib/nav';
-import { Banks, IdentityForm, PinForm, UsernameForm, useMe, type Me } from '../components/Setup';
-import { Btn, Card, digits, Err, Input, Modal, Note, Page, Segmented, Select, Spin } from '../components/ui';
+import { Banks, IdentityForm, PinForm, SetupModal, UsernameForm, useMe, type Me } from '../components/Setup';
+import { Btn, Card, digits, Err, Input, Modal, Note, Page, Select, Spin } from '../components/ui';
 import { errorText, get, logout, post, secure } from '../lib/api';
 import { lagos } from '../lib/format';
 
@@ -63,16 +63,27 @@ export default function Settings({ go }: { go: (v: string) => void }) {
   if (!me.data) return <Page title="Settings" onBack={() => go('home')}>{me.isError ? <Err>{errorText(me.error)}</Err> : <Spin />}</Page>;
   const d = me.data, title = GROUPS.flatMap((g) => g[1]).find((r) => r[0] === open)?.[2] ?? '';
   const status: Record<string, string> = { identity: d.kycStatus === 'verified' ? 'Verified' : 'Not verified', username: d.username ? `@${d.username}` : 'Not set', pin: d.pinSet ? 'Set' : 'Not set' };
+  const TINT = ['#ec4899', '#f97316', '#10b981', '#3b82f6', '#8b5cf6', '#ef4444', '#0ea5e9', '#f59e0b'];
+  const steps = [d.kycStatus === 'verified', d.pinSet, !!d.username];
   return (
-    <Page title="Settings" onBack={() => go('home')}>
-      <Card className="flex items-center gap-4"><span className="grid h-14 w-14 flex-none place-items-center rounded-full bg-gradient-to-br from-[#14b39d] to-acc-deep text-xl font-bold uppercase text-white">{(d.username ?? d.email)[0]}</span><span className="min-w-0"><b className="block truncate text-lg">{d.username ? `@${d.username}` : 'Your account'}</b><Note>{d.email}</Note></span></Card>
-      {GROUPS.map(([group, rows]) => <section key={group}><p className="mb-2 text-sm font-semibold text-neutral-500">{group}</p><Card className="!py-1"><div className="divide-y divide-black/5 dark:divide-white/10">
-        {rows.map(([id, icon, label, sub]) => <button key={id} onClick={() => (id.startsWith('go:') ? go(id.slice(3)) : setOpen(id))} className="flex w-full items-center gap-3 py-3 text-left">
-          <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-acc/10 text-acc"><Icon n={icon} /></span><span className="min-w-0 flex-1"><b className="block">{label}</b><small className="text-neutral-500">{sub}</small></span>
-          {status[id] && <span className={`text-xs font-semibold ${/^Not/.test(status[id]) ? 'text-amber-500' : 'text-neutral-500'}`}>{status[id]}</span>}<Icon n="chevron" className="h-4 w-4 text-neutral-400" /></button>)}</div></Card></section>)}
-      <Btn tone="soft" onClick={async () => { await logout(); qc.clear(); }}><Icon n="out" />Sign out</Btn>
-      {open && <Modal title={title} onClose={() => setOpen('')}>
-        {open === 'identity' && <IdentityForm me={d} />}{open === 'username' && <UsernameForm me={d} />}{open === 'pin' && <PinForm me={d} />}{open === 'bank' && <Banks me={d} />}{open === 'wallets' && <Wallets me={d} />}{open === 'closure' && <Closure />}{open === 'theme' && <Segmented value={theme} set={(v) => { applyTheme(v as Theme); setTheme(v as Theme); }} options={[['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]} />}{open === 'password' && <ChangePassword />}{open === 'passkeys' && <Passkeys />}{open === 'devices' && <Devices />}{open === 'push' && <PushToggle />}
+    <Page title="My account" onBack={() => go('home')}>
+      <div className="flex flex-col items-center gap-2 rounded-[2rem] bg-[#15181a] px-5 py-7 text-center text-white">
+        <span className="grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#14b39d] to-acc-deep text-4xl font-extrabold uppercase">{(d.username ?? d.email)[0]}</span>
+        <b className="text-2xl font-extrabold">{d.username ? `@${d.username}` : 'Your account'}</b><span className="text-sm text-white/50">{d.email}</span>
+        <span className={`rounded-full border px-4 py-1.5 text-xs font-semibold ${d.kycStatus === 'verified' ? 'border-emerald-500/50 text-emerald-300' : 'border-amber-500/50 text-amber-300'}`}>{d.kycStatus === 'verified' ? 'Verified account' : 'Not verified yet'}</span>
+      </div>
+      {steps.includes(false) && <Card className="flex flex-col gap-3"><div className="flex items-center justify-between"><b className="text-lg">Finish setting up</b><button onClick={() => setOpen('setup')} className="rounded-full bg-black/5 px-5 py-2 text-sm font-semibold dark:bg-white/10">Continue</button></div><span className="block h-2.5 rounded-full bg-black/10 dark:bg-white/10"><span className="block h-2.5 rounded-full bg-emerald-500" style={{ width: `${(steps.filter(Boolean).length / 3) * 100}%` }} /></span></Card>}
+      <Card className="flex items-center gap-3"><span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-blue-600 text-white"><Icon n="user" /></span><span className="flex-1"><b className="block">Refer a friend</b><small className="text-neutral-500">Share your invite link</small></span><button onClick={() => go('rewards')} className="rounded-full bg-acc px-5 py-2.5 text-sm font-semibold text-white">Start</button></Card>
+      <Card className="!py-3"><b className="block py-2 text-lg font-extrabold">Appearance</b>{([['dark', 'Dark', 'Black, easy on the eyes'], ['light', 'Light', 'Bright background'], ['system', 'Automatic', 'Follows your phone']] as const).map(([k, label, sub]) =>
+        <button key={k} role="radio" aria-checked={theme === k} onClick={() => { applyTheme(k); setTheme(k); }} className="flex w-full items-center gap-3 py-3 text-left"><span className="flex-1"><b className="block">{label}</b><small className="text-neutral-500">{sub}</small></span><span className={`grid h-6 w-6 place-items-center rounded-full ${theme === k ? 'bg-emerald-500 text-white' : 'border-2 border-neutral-500'}`}>{theme === k && <Icon n="check" className="h-3.5 w-3.5" />}</span></button>)}</Card>
+      {GROUPS.map(([group, rows], g) => <Card key={group} className="!py-3"><b className="block py-2 text-lg font-extrabold">{group}</b><div className="divide-y divide-black/5 dark:divide-white/10">
+        {rows.filter(([id]) => id !== 'theme').map(([id, icon, label], i) => <button key={id} onClick={() => (id.startsWith('go:') ? go(id.slice(3)) : setOpen(id))} className="flex w-full items-center gap-4 py-3.5 text-left">
+          <span className="grid h-11 w-11 flex-none place-items-center rounded-2xl text-white" style={{ background: TINT[(g * 3 + i) % TINT.length] }}><Icon n={icon} /></span><b className="min-w-0 flex-1 font-semibold">{label}</b>
+          {status[id] && <span className={`text-xs font-semibold ${/^Not/.test(status[id]) ? 'text-amber-500' : 'text-neutral-500'}`}>{status[id]}</span>}<Icon n="chevron" className="h-4 w-4 text-neutral-400" /></button>)}</div></Card>)}
+      <button onClick={async () => { await logout(); qc.clear(); }} className="card flex items-center gap-4 !py-4 text-left font-semibold text-red-500"><span className="grid h-11 w-11 place-items-center rounded-2xl bg-red-600 text-white"><Icon n="out" /></span>Log out</button>
+      {open === 'setup' && <SetupModal onClose={() => setOpen('')} />}
+      {open && open !== 'setup' && <Modal title={title} onClose={() => setOpen('')}>
+        {open === 'identity' && <IdentityForm me={d} />}{open === 'username' && <UsernameForm me={d} />}{open === 'pin' && <PinForm me={d} />}{open === 'bank' && <Banks me={d} />}{open === 'wallets' && <Wallets me={d} />}{open === 'closure' && <Closure />}{open === 'password' && <ChangePassword />}{open === 'passkeys' && <Passkeys />}{open === 'devices' && <Devices />}{open === 'push' && <PushToggle />}
         {open === 'install' && <Card className="flex flex-col gap-3">{isInstalled() ? <Note>Zenvora is already installed on this device.</Note> : canInstall() ? <Btn tone="acc" onClick={promptInstall}>Install Zenvora</Btn> : <Note><b>iPhone:</b> in Safari, tap Share, then “Add to Home Screen”.<br /><b>Android:</b> open the Chrome menu, then tap “Install app” or “Add to Home screen”.</Note>}</Card>}
       </Modal>}
     </Page>

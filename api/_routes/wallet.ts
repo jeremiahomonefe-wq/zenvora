@@ -7,8 +7,9 @@ import { assertPin } from '../_lib/pin.js';
 import { checkOtp, issueOtp } from '../_lib/otp.js';
 import { decryptField, encryptField, hmac } from '../_lib/secrets.js';
 import { namesMatch } from '../_lib/names.js';
-import { verifyKorapayWebhook } from '../_lib/korapay.js';
-import { createDeposit, createWithdrawal, kora, syncTransaction, type Tx } from '../_lib/payments.js';
+import { bank as anchorApi } from '../_lib/providers.js';
+import { createReserved, getReserved } from '../_lib/deposits.js';
+import { createWithdrawal, syncTransaction, type Tx } from '../_lib/payments.js';
 import { log } from '../_lib/log.js';
 import { flushOutbox } from '../_lib/notify.js';
 
@@ -25,7 +26,7 @@ const dto = (r: any) => ({ reference: r.reference, type: r.type, status: r.statu
   createdAt: r.ts ?? r.created_at, completedAt: r.completed_at ?? null, ...(r.bank ? { bank: r.bank, last4: r.last4 } : {}),
   ...(r.meta?.crypto ? { coin: r.meta.crypto, recvAsset: r.meta.recv_asset, recvAmount: r.meta.recv_amount } : {}), ...(r.meta?.direction ? { direction: r.meta.direction } : {}) });
 let bankCache: { at: number; list: { name: string; code: string }[] } | undefined;
-const banks = async () => { if (!bankCache || Date.now() - bankCache.at > 3600_000) bankCache = { at: Date.now(), list: await kora().listBanks() }; return bankCache.list; };
+const banks = async () => { if (!bankCache || Date.now() - bankCache.at > 3600_000) bankCache = { at: Date.now(), list: await anchorApi().listBanks() }; return bankCache.list; };
 
 export const walletRoutes: Route[] = [
   { method: 'GET', path: '/api/wallet', auth: true, async handle(c) {
@@ -66,11 +67,10 @@ export const walletRoutes: Route[] = [
     return { ...dto(t), timeline: events.map((e) => ({ status: e.status, at: e.created_at })) };
   } },
 
-  { method: 'POST', path: '/api/deposits', auth: true, async handle(c) {
-    const b = parse(z.object({ amountKobo: kobo }), c.body);
-    const idem = parse(idemKey, c.req.headers['idempotency-key']);
-    await limit(`dep:${c.userId}`, 10, 3600);
-    return createDeposit(await me(c.userId!), BigInt(b.amountKobo), idem);
+  { method: 'GET', path: '/api/virtual-account', auth: true, async handle(c) { return { account: await getReserved(c.userId!) }; } },
+  { method: 'POST', path: '/api/virtual-account', auth: true, async handle(c) {
+    await limit(`va:${c.userId}`, 5, 3600);
+    return { account: await createReserved(c.userId!) };
   } },
 
   { method: 'GET', path: '/api/banks', auth: true, async handle() { return { banks: await banks() }; } },
@@ -89,7 +89,7 @@ export const walletRoutes: Route[] = [
     if (k?.status !== 'verified' || !k.verified_full_name_enc) throw new HttpError(403, 'kyc_required', 'Verify your identity before adding a payout account.');
     const bank = (await banks()).find((x) => x.code === b.bank);
     if (!bank) throw new HttpError(400, 'unknown_bank');
-    const resolved = await kora().resolveAccount(b.bank, b.account);
+    const resolved = await anchorApi().resolveAccount(b.bank, b.account);
     if (!resolved) throw new HttpError(400, 'account_not_found');
     if (!namesMatch(resolved.accountName, decryptField(k.verified_full_name_enc, `kyc:name:${c.userId}`))) throw new HttpError(403, 'account_name_mismatch', 'The account name must match your verified name.');
     const [{ h }] = await sql`select (value #>> '{}')::int as h from system_settings where key = 'payout.cooling_off_hours'`.then((r) => [{ h: r[0].h }]);
@@ -131,24 +131,4 @@ export const walletRoutes: Route[] = [
     return { reference: tx.reference, status: tx.status, amountKobo: String(tx.amount) };
   } },
 
-  // Korapay webhooks: persisted first, deduplicated, then settled from Korapay's own verification API.
-  { method: 'POST', path: '/api/webhooks/korapay', webhook: true, async handle(c) {
-    const body = c.req.body as { event?: string; data?: { reference?: string; status?: string } };
-    if (!verifyKorapayWebhook(env.KORAPAY_SECRET_KEY, body, c.req.headers['x-korapay-signature'])) throw new HttpError(401, 'bad_signature');
-    const ref = String(body.data?.reference ?? ''), key = `${body.event}:${ref}:${body.data?.status}`;
-    const sql = db();
-    const [ev] = await sql`insert into webhook_events (provider, event_key, event_type, payload) values ('korapay', ${key}, ${String(body.event)}, ${sql.json(body as never)})
-      on conflict (provider, event_key) do update set attempts = webhook_events.attempts + 1 returning id, status`;
-    if (ev.status === 'processed' || ev.status === 'ignored') return { received: true };
-    const [tx] = await sql`select id, reference, type, status, amount::text as amount, created_at::text as created_at from transactions where reference = ${ref}`;
-    if (!tx) { await sql`update webhook_events set status = 'ignored', processed_at = now() where id = ${ev.id}`; return { received: true }; }
-    try {
-      await syncTransaction(tx as Tx);
-      await sql`update webhook_events set status = 'processed', processed_at = now(), error = null where id = ${ev.id}`;
-    } catch (e) {
-      await sql`update webhook_events set status = 'failed', error = ${String((e as Error).message).slice(0, 300)} where id = ${ev.id}`;
-      throw new HttpError(500, 'processing_failed'); // non-200 makes Korapay retry for up to 72 hours
-    }
-    return { received: true };
-  } },
 ];

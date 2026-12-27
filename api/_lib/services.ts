@@ -4,7 +4,7 @@ import { HttpError } from './http.js';
 // Switches an admin can flip. Webhooks and reads are never blocked, so money already in flight still settles.
 export const SERVICES: Record<string, { label: string; paths: string[] }> = {
   registration: { label: 'New sign-ups', paths: ['/api/auth/register'] },
-  deposits: { label: 'Naira top-ups', paths: ['/api/deposits'] },
+  deposits: { label: 'New deposit accounts', paths: ['/api/virtual-account'] },
   withdrawals: { label: 'Naira withdrawals', paths: ['/api/withdrawals', '/api/withdrawals/otp'] },
   trading: { label: 'Buy and sell crypto', paths: ['/api/trades', '/api/trades/quote'] },
   crypto_send: { label: 'Send crypto', paths: ['/api/crypto-withdrawals'] },

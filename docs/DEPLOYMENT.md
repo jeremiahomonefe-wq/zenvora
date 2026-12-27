@@ -4,7 +4,7 @@ Do this first in a **staging** copy (separate Supabase project, separate Vercel 
 
 ## 1. Database (Supabase)
 1. Create a project. Copy the **pooled** connection string (transaction mode, port 6543) for `DATABASE_URL`.
-2. In the SQL editor run, in order: `supabase/migrations/0001` to `0012`.
+2. In the SQL editor run, in order: `supabase/migrations/0001` to `0013`.
 3. Run each script in `supabase/tests/` (`financial`, `trading`, `crypto`, `operations`, `closure`, `assets`). Each ends with a NOTICE saying all checks passed, and rolls back. **Do not continue if any fails.**
 4. Confirm backups: check what your Supabase plan includes. If it has no point-in-time recovery, schedule your own regular database dump and test a restore.
 5. Do not expose the service-role key anywhere. The app connects with the database URL from the server only.
@@ -57,3 +57,15 @@ Application logs are structured JSON with a request id on every line (Vercel, Lo
 
 ## Rollback
 Deploy the previous Vercel build. Database migrations are additive; do not edit applied migrations, add a new numbered one.
+
+## Payment providers: Anchor and Quidax
+- Variables: see `.env.example`. Remove the old KORAPAY_* and BITNOB_* variables.
+- Anchor webhook URL: `https://YOUR-DOMAIN/api/webhooks/anchor` (events: payin.received, nip.transfer.*). Token = ANCHOR_WEBHOOK_TOKEN.
+- Quidax webhook URL: `https://YOUR-DOMAIN/api/webhooks/quidax`. Secret = QUIDAX_WEBHOOK_SECRET.
+- Anchor reserved accounts need a payments programme enabled on your production organisation.
+- Quidax requires IP whitelisting. Vercel needs static outbound IPs, or a fixed-IP relay set in QUIDAX_BASE_URL.
+- Buying and sending crypto use your company balances at Quidax; payouts use your Anchor source account. Keep them funded.
+
+### Confirm in sandbox before real money
+Quidax: sub-account creation, address creation, network codes (trc20, erc20, bep20, polygon, solana, bitcoin), deposit status values, sweep to the main account, webhook signature format.
+Anchor: reserved account creation, pay-in amounts (kobo), transfer statuses, webhook signature.

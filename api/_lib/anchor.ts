@@ -50,19 +50,56 @@ export function anchor(cfg: { key: string; base: string; f?: typeof fetch; timeo
       if (!ok(r) || !a) throw new Error('provider_error');
       return { status: transferState(a.status), amount: a.amount as number, reference: a.reference as string | undefined, raw: r.json.data };
     },
-    async createReservedAccount(i: { provider: string; firstName: string; lastName: string; email: string; bvn: string }) {
-      const r = await call('POST', '/pay/reserved-account', { data: { type: 'ReservedAccount', attributes: { provider: i.provider, customer: { individualCustomer: { fullName: { firstName: i.firstName, lastName: i.lastName }, email: i.email, bvn: i.bvn } } } } });
-      const d = r.json?.data;
-      if (!ok(r) || !d?.id || !d?.attributes?.accountNumber) throw new Error('provider_error');
-      return { id: String(d.id), number: String(d.attributes.accountNumber), name: String(d.attributes.accountName), bank: String(d.attributes.bank?.name ?? i.provider) };
+    // Order matters: customer, then KYC verification, then the sub-account.
+    async createCustomer(i: Person): Promise<string> {
+      const r = await call('POST', '/api/v1/customers', { data: { type: 'IndividualCustomer', attributes: {
+        fullName: { firstName: i.firstName, lastName: i.lastName, ...(i.middleName ? { middleName: i.middleName } : {}) },
+        address: { addressLine_1: i.address, city: i.city, state: i.state, postalCode: i.postalCode, country: 'NG' },
+        email: i.email, phoneNumber: i.phone, identificationLevel2: { dateOfBirth: i.dob, gender: i.gender, bvn: i.bvn } } } });
+      if (!ok(r) || !r.json?.data?.id) throw new ProviderRefusal(r.http, String(r.json?.errors?.[0]?.detail ?? ''));
+      return String(r.json.data.id);
     },
-    async getPayIn(id: string) {
-      const r = await call('GET', `/pay/payin/${encodeURIComponent(id)}?include=Charge,ReservedAccount`);
+    async verifyCustomer(id: string, p: Pick<Person, 'bvn' | 'dob' | 'gender'>) {
+      const r = await call('POST', `/api/v1/customers/${encodeURIComponent(id)}/verification/individual`, { data: { type: 'Verification', attributes: { level: 'TIER_2', level2: { bvn: p.bvn, dateOfBirth: p.dob, gender: p.gender } } } });
+      if (!ok(r)) throw new ProviderRefusal(r.http, String(r.json?.errors?.[0]?.detail ?? ''));
+    },
+    async customerStatus(id: string): Promise<'approved' | 'rejected' | 'pending'> {
+      const r = await call('GET', `/api/v1/customers/${encodeURIComponent(id)}`);
+      const s = String(r.json?.data?.attributes?.verification?.status ?? '').toLowerCase();
+      return ['approved', 'verified'].includes(s) ? 'approved' : s === 'rejected' ? 'rejected' : 'pending';
+    },
+    async createSubAccount(customerId: string, parentId: string): Promise<string> {
+      const r = await call('POST', '/api/v1/sub-accounts', { data: { type: 'SubAccount', attributes: { createVirtualNuban: true },
+        relationships: { customer: { data: { id: customerId, type: 'IndividualCustomer' } }, parentAccount: { data: { id: parentId, type: 'DepositAccount' } } } } }, `sub-${customerId}`);
+      const d = Array.isArray(r.json?.data) ? r.json.data[0] : r.json?.data;
+      if (!ok(r) || !d?.id) throw new ProviderRefusal(r.http, String(r.json?.errors?.[0]?.detail ?? ''));
+      return String(d.id);
+    },
+    async accountNumber(subId: string): Promise<{ nubanId: string; number: string; bank: string; name: string } | null> {
+      const r = await call('GET', `/api/v1/sub-accounts/${encodeURIComponent(subId)}?include=VirtualNuban`);
+      const d = Array.isArray(r.json?.data) ? r.json.data[0] : r.json?.data;
+      const ref = d?.relationships?.virtualNubans?.data?.[0];
+      if (!ref?.id) return null; // not issued yet
+      let n = (r.json.included ?? []).find((x: any) => x.id === ref.id);
+      if (!n?.attributes?.accountNumber) n = (await call('GET', `/api/v1/virtual-nubans/${encodeURIComponent(ref.id)}`)).json?.data;
+      const a = n?.attributes;
+      return a?.accountNumber ? { nubanId: String(ref.id), number: String(a.accountNumber), bank: String(a.bank?.name ?? 'Anchor partner bank'), name: String(a.accountName ?? '') } : null;
+    },
+    // Money received. Read back from Anchor; `ids` are every resource the payment points to.
+    async getPayment(id: string) {
+      const r = await call('GET', `/api/v1/payments/${encodeURIComponent(id)}`);
       const d = r.json?.data;
       if (!ok(r) || !d?.attributes) throw new Error('provider_error');
-      return { id: String(d.id), status: String(d.attributes.status), currency: String(d.attributes.currency), amount: d.attributes.amount as number, reservedAccountId: String(d.relationships?.reservedAccount?.data?.id ?? ''), raw: r.json };
+      const ids = Object.values(d.relationships ?? {}).flatMap((x: any) => [x?.data].flat()).map((x: any) => String(x?.id ?? ''));
+      return { id: String(d.id), currency: String(d.attributes.currency ?? 'NGN'), amount: d.attributes.amount as number, ids, raw: r.json };
     },
   };
+}
+
+export type Person = { firstName: string; lastName: string; middleName?: string; email: string; phone: string; address: string; city: string; state: string; postalCode: string; dob: string; gender: 'Male' | 'Female'; bvn: string };
+export class ProviderRefusal extends Error {
+  status: number; detail: string;
+  constructor(status: number, detail: string) { super('provider_refused'); this.status = status; this.detail = detail.slice(0, 160); }
 }
 
 // x-anchor-signature is base64(HMAC-SHA1(raw body)). Anchor's guide describes the raw digest; live deliveries have also been

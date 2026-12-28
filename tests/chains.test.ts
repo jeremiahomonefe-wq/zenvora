@@ -13,7 +13,7 @@ test('address formats per network', () => {
 
 import { CATALOG, CHAINS, NETWORK } from '../api/_lib/chains.ts';
 test('catalogue: every fallback network can be validated', () => {
-  for (const [code, cap] of Object.entries(CATALOG)) for (const c of cap.fallbackChains) assert.ok(CHAINS[c] && NETWORK[c], `${code} on ${c}`);
+  for (const [code, cap] of Object.entries(CATALOG)) for (const c of cap.fallbackChains) assert.ok(CHAINS[c] && c in NETWORK, `${code} on ${c}`);
   assert.deepEqual(CATALOG.BTC.fallbackChains, ['bitcoin']);
   assert.ok(!CATALOG.USDC.fallbackChains.includes('tron'));                       // USDC is not on Tron
 });

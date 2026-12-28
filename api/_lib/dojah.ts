@@ -1,5 +1,5 @@
 // Dojah BVN validation. No local imports. Auth header is the raw secret key (NOT "Bearer"), plus AppId.
-export type SelfieResult = { outcome: 'match' | 'no_match' | 'not_found' | 'bad_image' | 'unavailable' | 'config'; firstName?: string; lastName?: string; confidence?: number };
+export type SelfieResult = { outcome: 'match' | 'no_match' | 'not_found' | 'bad_image' | 'unavailable' | 'config'; firstName?: string; lastName?: string; confidence?: number; profile?: Record<string, string | undefined> };
 export type BvnResult = { outcome: 'match' | 'mismatch' | 'not_found' | 'unavailable' | 'config'; dobChecked?: boolean };
 
 export function dojah(cfg: { secret: string; appId: string; base?: string; f?: typeof fetch; timeoutMs?: number; minConfidence?: number }) {
@@ -15,9 +15,13 @@ export function dojah(cfg: { secret: string; appId: string; base?: string; f?: t
         let j: any = null; try { j = await r.json(); } catch { /* non-JSON */ }
         const e = j?.entity;
         if (r.status === 200 && e?.selfie_verification && typeof e.selfie_verification.confidence_value === 'number') {
+          // kept (encrypted) so the bank form can be pre-filled with what the BVN record holds
+          const born = new Date(String(e.date_of_birth ?? '') + ' UTC'), sex = String(e.gender ?? '').toLowerCase();
+          const profile = { firstName: e.first_name, lastName: e.last_name, middleName: e.middle_name || undefined, phone: String(e.phone_number1 ?? e.phone_number ?? '').replace(/^\+?234/, '0') || undefined,
+            dob: Number.isNaN(born.getTime()) ? undefined : born.toISOString().slice(0, 10), gender: sex.startsWith('m') ? 'Male' : sex.startsWith('f') ? 'Female' : undefined };
           const sv = e.selfie_verification, first = String(e.first_name ?? e.firstname ?? '').trim(), last = String(e.last_name ?? e.surname ?? '').trim();
           const ok = sv.match === true && sv.confidence_value >= i.threshold && first.length > 0 && last.length > 0;   // trust our threshold as well as Dojah's flag
-          return { outcome: ok ? 'match' : 'no_match', firstName: first, lastName: last, confidence: sv.confidence_value };
+          return { outcome: ok ? 'match' : 'no_match', firstName: first, lastName: last, confidence: sv.confidence_value, profile };
         }
         if (r.status === 404 || (r.status === 400 && /not found|invalid bvn/i.test(String(j?.error ?? j?.message ?? '')))) return { outcome: 'not_found' };
         if (r.status === 400) return { outcome: 'bad_image' };

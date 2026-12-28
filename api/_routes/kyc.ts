@@ -40,6 +40,7 @@ export const kycRoutes: Route[] = [
         await tx`insert into kyc_records (user_id, status, verified_full_name_enc, bvn_enc, bvn_index, provider, selfie_confidence, verified_at)
           values (${c.userId!}, 'verified', ${encryptField(fullName, `kyc:name:${c.userId}`)}, ${encryptField(b.bvn, `kyc:bvn:${c.userId}`)}, ${idx}, 'dojah', ${r.confidence!}, now())
           on conflict (user_id) do update set status = 'verified', verified_full_name_enc = excluded.verified_full_name_enc, bvn_enc = excluded.bvn_enc, bvn_index = excluded.bvn_index, provider = 'dojah', selfie_confidence = excluded.selfie_confidence, verified_at = now()`;
+        await tx`update kyc_records set profile_enc = ${encryptField(JSON.stringify(r.profile ?? {}), `kyc:profile:${c.userId}`)} where user_id = ${c.userId!}`;
         await tx`update user_profiles set full_name = ${fullName} where user_id = ${c.userId!}`;
         await tx`insert into audit_logs (actor_type, actor_id, action) values ('user', ${c.userId!}, 'kyc.verified')`;
       });

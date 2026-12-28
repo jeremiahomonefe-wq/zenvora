@@ -5,7 +5,6 @@ import { HttpError } from './http.js';
 import { log } from './log.js';
 import { bank } from './providers.js';
 import { decryptField } from './secrets.js';
-import { syncTrade } from './trading.js';
 import { syncCryptoWithdrawal } from './crypto.js';
 
 export type Tx = { id: string; reference: string; type: string; status: string; amount: string; created_at: string };
@@ -29,8 +28,7 @@ export async function syncTransaction(tx: Tx) {
       else await sql`select settle_withdrawal(${tx.id}, 'verify')`;
     } else if (v.status === 'failed') await sql`select fail_withdrawal(${tx.id}, 'verify', 'provider_failed')`;
     else await sql`select mark_processing(${tx.id}, 'verify')`;
-  } else if (tx.type === 'buy' || tx.type === 'sell') await syncTrade(tx);
-  else if (tx.type === 'crypto_withdrawal') await syncCryptoWithdrawal(tx);
+  } else if (tx.type === 'crypto_withdrawal') await syncCryptoWithdrawal(tx);
   await sql`update transactions set last_checked_at = now() where id = ${tx.id}`;
 }
 

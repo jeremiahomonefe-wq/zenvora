@@ -20,7 +20,8 @@ export const cryptoRoutes: Route[] = [
 
   { method: 'GET', path: '/api/crypto/deposit-address/:chain', auth: true, async handle(c) {
     await limit(`addr:${c.userId}`, 10, 3600);
-    return getDepositAddress(c.userId!, c.params!.chain);
+    const coin = parse(z.string().regex(/^[A-Z]{3,6}$/), new URL(c.req.url!, 'http://x').searchParams.get('asset') ?? '');
+    return getDepositAddress(c.userId!, c.params!.chain, coin);
   } },
 
   { method: 'GET', path: '/api/crypto-addresses', auth: true, async handle(c) {

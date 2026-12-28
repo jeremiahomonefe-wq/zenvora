@@ -77,7 +77,7 @@ export const adminOpsRoutes: Route[] = [
 
   // TRANSACTIONS --------------------------------------------------------------------------------
   { method: 'GET', path: '/api/admin/transactions', admin: ALL, async handle(c) {
-    const q = parse(z.object({ q: z.string().regex(/^[A-Za-z0-9-]{3,60}$/).optional(), type: z.string().max(24).optional(), status: z.string().regex(/^[A-Z_]{4,20}$/).optional(), provider: z.enum(['anchor', 'quidax', 'zenvora']).optional(),
+    const q = parse(z.object({ q: z.string().regex(/^[A-Za-z0-9-]{3,60}$/).optional(), type: z.string().max(24).optional(), status: z.string().regex(/^[A-Z_]{4,20}$/).optional(), provider: z.enum(['anchor', 'breet', 'zenvora']).optional(),
       email: z.string().email().optional(), from: z.string().date().optional(), to: z.string().date().optional(), cursor: z.string().max(120).optional(), limit: z.coerce.number().int().min(1).max(50).default(25) }), qs(c));
     const sql = db(), a = after(q.cursor);
     const rows = await sql`select t.id::text as id, t.reference, t.type, t.status, t.asset, t.amount::text as amount, t.fee::text as fee, t.provider, t.provider_ref, t.created_at::text as ts, t.user_id::text as user_id, u.email
@@ -163,7 +163,7 @@ export const adminOpsRoutes: Route[] = [
   } },
   // The admin copies each provider's own dashboard balance here. Later reports compare provider change with ledger change.
   { method: 'POST', path: '/api/admin/provider-balances', admin: FIN, secure: true, async handle(c) {
-    const b = parse(z.object({ provider: z.enum(['anchor', 'quidax']), asset: z.enum(['NGN', 'USDT', 'USDC', 'BTC']), balance: z.string().regex(/^\d{1,18}$/), note: z.string().max(200).optional(), code }), c.body);
+    const b = parse(z.object({ provider: z.enum(['anchor', 'breet']), asset: z.enum(['NGN', 'USDT', 'USDC', 'BTC']), balance: z.string().regex(/^\d{1,18}$/), note: z.string().max(200).optional(), code }), c.body);
     await stepUp(c, b.code);
     const mv = (await ledgerMovement()).find((m) => m.provider === b.provider && m.asset === b.asset)?.net ?? '0';
     await db()`insert into provider_balance_snapshots (provider, asset, balance, ledger_movement, note, entered_by) values (${b.provider}, ${b.asset}, ${b.balance}, ${mv}, ${b.note ?? null}, ${c.adminId!})`;
@@ -176,7 +176,7 @@ export const adminOpsRoutes: Route[] = [
     const rows = await db()`select a.code, a.enabled, (select coalesce(sum(balance), 0)::text from ledger_accounts l where l.asset = a.code and l.owner_user_id is not null and l.kind = 'user_available') as customer_holdings
       from assets a where a.kind = 'crypto' order by a.code`;
     return { assets: rows.map((r) => ({ code: r.code, name: CATALOG[r.code]?.name ?? r.code, enabled: r.enabled, customerHoldings: r.customer_holdings, tradable: !!CATALOG[r.code]?.tradable, receivable: !!CATALOG[r.code]?.receivable, sendable: !!CATALOG[r.code]?.sendable })),
-      note: 'Switch a coin on only after its Quidax test checks pass. Switching it off hides it from customers; deposits of a switched-off coin are not credited.' };
+      note: 'Switch a coin on only after its Breet test checks pass. Switching it off hides it from customers; deposits of a switched-off coin are not credited.' };
   } },
   { method: 'POST', path: '/api/admin/assets/:code/enabled', admin: ['super_admin'], secure: true, async handle(c) {
     const b = parse(z.object({ enabled: z.boolean(), code }), c.body);

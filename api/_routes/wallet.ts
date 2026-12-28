@@ -8,7 +8,7 @@ import { checkOtp, issueOtp } from '../_lib/otp.js';
 import { decryptField, encryptField, hmac } from '../_lib/secrets.js';
 import { namesMatch } from '../_lib/names.js';
 import { bank as anchorApi } from '../_lib/providers.js';
-import { createReserved, getReserved } from '../_lib/deposits.js';
+import { accountState, openAccount } from '../_lib/deposits.js';
 import { createWithdrawal, syncTransaction, type Tx } from '../_lib/payments.js';
 import { log } from '../_lib/log.js';
 import { flushOutbox } from '../_lib/notify.js';
@@ -67,10 +67,14 @@ export const walletRoutes: Route[] = [
     return { ...dto(t), timeline: events.map((e) => ({ status: e.status, at: e.created_at })) };
   } },
 
-  { method: 'GET', path: '/api/virtual-account', auth: true, async handle(c) { return { account: await getReserved(c.userId!) }; } },
-  { method: 'POST', path: '/api/virtual-account', auth: true, async handle(c) {
+  { method: 'GET', path: '/api/virtual-account', auth: true, async handle(c) { return accountState(c.userId!); } },
+  { method: 'POST', path: '/api/virtual-account', auth: true, secure: true, async handle(c) {
+    const b = parse(z.object({
+      phone: z.string().trim().regex(/^0\d{10}$/), dob: z.string().regex(/^(19|20)\d\d-\d\d-\d\d$/), gender: z.enum(['Male', 'Female']),
+      address: z.string().trim().min(5).max(120), city: z.string().trim().min(2).max(60), state: z.string().trim().min(2).max(40), postalCode: z.string().trim().regex(/^\d{6}$/),
+    }), c.body);
     await limit(`va:${c.userId}`, 5, 3600);
-    return { account: await createReserved(c.userId!) };
+    return openAccount(c.userId!, b);
   } },
 
   { method: 'GET', path: '/api/banks', auth: true, async handle() { return { banks: await banks() }; } },

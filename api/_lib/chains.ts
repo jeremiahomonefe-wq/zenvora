@@ -15,11 +15,11 @@ export const CHAINS: Record<string, { label: string; re: RegExp; confirmations: 
   avalanche: { label: 'Avalanche C-Chain', re: EVM, confirmations: 1 },
 };
 export type Cap = { name: string; tradable: boolean; receivable: boolean; sendable: boolean; fallbackChains: string[] };
-// Quidax's name for each network.
-export const NETWORK: Record<string, string> = { bitcoin: 'bitcoin', tron: 'trc20', ethereum: 'erc20', bsc: 'bep20', polygon: 'polygon', solana: 'solana' };
+// Breet's network codes for sending. Bitcoin needs none.
+export const NETWORK: Record<string, string> = { bitcoin: '', tron: 'TRC20', ethereum: 'ERC20', bsc: 'BSC', solana: 'SOL' };
 export const CATALOG: Record<string, Cap> = {
-  USDT: { name: 'Tether USD', tradable: true, receivable: true, sendable: true, fallbackChains: ['tron', 'ethereum', 'bsc', 'polygon', 'solana'] },
-  USDC: { name: 'USD Coin', tradable: true, receivable: true, sendable: true, fallbackChains: ['ethereum', 'bsc', 'polygon', 'solana'] },
+  USDT: { name: 'Tether USD', tradable: true, receivable: true, sendable: true, fallbackChains: ['tron', 'ethereum', 'bsc', 'solana'] },
+  USDC: { name: 'USD Coin', tradable: true, receivable: true, sendable: true, fallbackChains: ['ethereum', 'bsc', 'solana'] },
   BTC: { name: 'Bitcoin', tradable: true, receivable: true, sendable: true, fallbackChains: ['bitcoin'] },
 };
 export const validAddress = (chain: string, addr: string) => !!CHAINS[chain]?.re.test(addr);

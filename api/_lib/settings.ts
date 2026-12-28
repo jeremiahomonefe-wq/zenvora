@@ -5,15 +5,16 @@ const FIN = ['super_admin', 'finance'], SUPER = ['super_admin'];
 
 export const SETTINGS: Def[] = [
   { key: 'trade.fee_bps', label: 'Buy / sell fee', group: 'Fees', unit: 'bps', min: 0, max: 1000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
+  { key: 'trade.spread_bps', label: 'Price spread on buys and conversions', group: 'Fees', unit: 'bps', min: 0, max: 1000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
   { key: 'withdrawal.fee_kobo', label: 'Naira withdrawal fee', group: 'Fees', unit: 'kobo', min: 0, max: 1_000_000, help: 'Flat fee per bank withdrawal, added on top of the amount.', roles: FIN },
   { key: 'crypto_withdrawal.fee.USDT', label: 'USDT withdrawal fee', group: 'Fees', unit: 'usdt_micro', min: 0, max: 100_000_000, help: 'Flat fee per USDT withdrawal, added on top of the amount.', roles: FIN },
   { key: 'crypto_withdrawal.fee.USDC', label: 'USDC withdrawal fee', group: 'Fees', unit: 'usdc_micro', min: 0, max: 100_000_000, help: 'Flat fee per USDC withdrawal, added on top of the amount.', roles: FIN },
-  { key: 'crypto_withdrawal.min.USDC', label: 'Minimum USDC withdrawal', group: 'Limits', unit: 'usdc_micro', min: 0, max: 1_000_000_000, help: 'Check Quidax’s own minimum before lowering.', roles: FIN },
+  { key: 'crypto_withdrawal.min.USDC', label: 'Minimum USDC withdrawal', group: 'Limits', unit: 'usdc_micro', min: 0, max: 1_000_000_000, help: 'Check Breet’s own minimum before lowering.', roles: FIN },
   { key: 'crypto_withdrawal.daily_limit.USDC', label: 'Daily USDC withdrawal limit', group: 'Limits', unit: 'usdc_micro', min: 0, max: 10_000_000_000_000, help: 'Per customer, per Lagos day.', roles: SUPER },
   { key: 'deposit.min_kobo', label: 'Minimum Naira top-up', group: 'Limits', unit: 'kobo', min: 100, max: 100_000_000, help: 'Smallest deposit a customer can start.', roles: FIN },
   { key: 'withdrawal.min_kobo', label: 'Minimum Naira withdrawal', group: 'Limits', unit: 'kobo', min: 100, max: 100_000_000, help: 'Smallest bank withdrawal.', roles: FIN },
   { key: 'withdrawal.daily_limit_kobo', label: 'Daily Naira withdrawal limit', group: 'Limits', unit: 'kobo', min: 0, max: 10_000_000_000, help: 'Per customer, per Lagos day.', roles: SUPER },
-  { key: 'crypto_withdrawal.min.USDT', label: 'Minimum USDT withdrawal', group: 'Limits', unit: 'usdt_micro', min: 0, max: 1_000_000_000, help: 'Check Quidax’s own minimum before lowering.', roles: FIN },
+  { key: 'crypto_withdrawal.min.USDT', label: 'Minimum USDT withdrawal', group: 'Limits', unit: 'usdt_micro', min: 0, max: 1_000_000_000, help: 'Check Breet’s own minimum before lowering.', roles: FIN },
   { key: 'crypto_withdrawal.daily_limit.USDT', label: 'Daily USDT withdrawal limit', group: 'Limits', unit: 'usdt_micro', min: 0, max: 10_000_000_000_000, help: 'Per customer, per Lagos day.', roles: SUPER },
   { key: 'payout.cooling_off_hours', label: 'New payout account waiting period', group: 'Security', unit: 'hours', min: 0, max: 168, help: 'Applies to new bank accounts and crypto addresses.', roles: SUPER },
   { key: 'pin.max_attempts', label: 'Wrong PIN attempts before lock', group: 'Security', unit: 'count', min: 3, max: 10, help: '', roles: SUPER },

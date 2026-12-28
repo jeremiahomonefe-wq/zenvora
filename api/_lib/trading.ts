@@ -1,68 +1,66 @@
 import { randomBytes } from 'node:crypto';
 import { db } from './db.js';
-import { env } from './env.js';
 import { HttpError } from './http.js';
-import { qx } from './providers.js';
-import { DECIMALS, formatUnits, parseUnits } from './money.js';
-import type { Tx } from './payments.js';
+import { br } from './providers.js';
+import { breetAssets, requireVerified } from './crypto.js';
+import { DECIMALS } from './money.js';
 import { CATALOG } from './chains.js';
 
-const legs = (asset: string) => ({ buy: { send: 'NGN', recv: asset }, sell: { send: asset, recv: 'NGN' } }) as const;
+// Breet has no per-customer buy or swap. Buying, selling and converting therefore move balances in our
+// own ledger at Breet's live rate; the company is the other side of every trade.
+export async function nairaPrice(coin: string): Promise<bigint> { // kobo per whole coin
+  const asset = (await breetAssets()).find((a) => a.symbol === coin);
+  if (!asset) throw new Error('asset_not_offered');
+  const { nairaPerCoin } = await br().rate(asset.id, 100);
+  return BigInt(Math.round(nairaPerCoin * 100));
+}
 
-export async function createTradeQuote(userId: string, side: 'buy' | 'sell', asset: string, total: bigint) {
-  if (!CATALOG[asset]?.tradable) throw new HttpError(400, 'unsupported_asset');
+const unit = (asset: string) => 10n ** BigInt(DECIMALS[asset]);
+
+export async function createTradeQuote(userId: string, side: 'buy' | 'sell', asset: string, total: bigint, to = 'NGN') {
+  const send = side === 'buy' ? 'NGN' : asset, recv = side === 'buy' ? asset : to;
+  if (!CATALOG[asset]?.tradable || (recv !== 'NGN' && (!CATALOG[recv]?.tradable || recv === send))) throw new HttpError(400, 'unsupported_asset');
+  await requireVerified(userId);
   const sql = db();
-  const [a] = await sql`select enabled from assets where code = ${asset}`;
-  if (!a?.enabled) throw new HttpError(503, 'asset_disabled');
-  const [{ bps }] = await sql`select (value #>> '{}')::int as bps from system_settings where key = 'trade.fee_bps'`;
-  const fee = (total * BigInt(bps)) / 10000n, net = total - fee;
-  const leg = legs(asset)[side];
+  const coins = [send, recv].filter((c) => c !== 'NGN');
+  const on = await sql`select code from assets where enabled and code in ${sql(coins)}`;
+  if (on.length !== coins.length) throw new HttpError(503, 'asset_disabled');
+  const rows = await sql`select key, (value #>> '{}')::int as v from system_settings where key in ('trade.fee_bps', 'trade.spread_bps')`;
+  const setting = (k: string) => BigInt(rows.find((r) => r.key === k)?.v ?? 0);
+  const fee = (total * setting('trade.fee_bps')) / 10000n, net = total - fee;
   if (net <= 0n) throw new HttpError(400, 'amount_too_small');
-  let q;
-  try { q = await qx().quote(leg.send, leg.recv, formatUnits(net, DECIMALS[leg.send])); }
-  catch { throw new HttpError(503, 'quote_unavailable', 'Pricing is unavailable right now. Try again shortly.'); }
-  if (q.toCurrency !== leg.recv) throw new HttpError(502, 'quote_unavailable');
-  const recv = parseUnits(q.toAmount, DECIMALS[leg.recv]);
-  const expires = new Date(q.expiresAt);
-  if (recv <= 0n || Number.isNaN(expires.getTime())) throw new HttpError(502, 'quote_unavailable');
+  let sendPrice = 100n, recvPrice = 100n;
+  try {
+    if (send !== 'NGN') sendPrice = await nairaPrice(send);
+    if (recv !== 'NGN') recvPrice = await nairaPrice(recv);
+  } catch { throw new HttpError(503, 'quote_unavailable'); }
+  // value of what is sent, in kobo, then into the received asset. The spread protects against price movement.
+  let got = send === 'NGN' ? net : (net * sendPrice) / unit(send);
+  if (recv !== 'NGN') got = (got * unit(recv)) / recvPrice;
+  if (send === 'NGN' || recv !== 'NGN') got -= (got * setting('trade.spread_bps')) / 10000n; // Naira cash-out already uses Breet's sell rate
+  if (got <= 0n) throw new HttpError(400, 'amount_too_small');
+  const price = `1 ${send === 'NGN' ? recv : send} = NGN ${(Number(send === 'NGN' ? recvPrice : sendPrice) / 100).toLocaleString('en-NG')}`;
+  const expires = new Date(Date.now() + 30_000);
   const [row] = await sql`insert into trade_quotes (user_id, side, asset, send_asset, recv_asset, send_amount, fee, recv_amount, bitnob_quote_id, bitnob_price, expires_at)
-    values (${userId}, ${side}, ${asset}, ${leg.send}, ${leg.recv}, ${net.toString()}, ${fee.toString()}, ${recv.toString()}, ${q.id}, ${q.price}, ${expires}) returning id`;
-  return { quoteId: row.id as string, side, asset, sendAsset: leg.send, sendAmount: total.toString(), feeAmount: fee.toString(), receiveAsset: leg.recv, receiveAmount: recv.toString(), quotedPrice: q.price, expiresAt: expires.toISOString() };
+    values (${userId}, ${side}, ${side === 'buy' ? recv : send}, ${send}, ${recv}, ${net.toString()}, ${fee.toString()}, ${got.toString()}, ${'zv-' + randomBytes(8).toString('hex')}, ${price}, ${expires}) returning id`;
+  return { quoteId: row.id as string, side, asset, sendAsset: send, sendAmount: total.toString(), feeAmount: fee.toString(), receiveAsset: recv, receiveAmount: got.toString(), quotedPrice: price, expiresAt: expires.toISOString() };
 }
 
-type Out = { outcome: 'completed' | 'failed' | 'pending' | 'rejected' | 'unknown'; swapId?: string; detail?: string };
-async function apply(tx: { id: string }, out: Out) {
-  const sql = db();
-  if (out.swapId) await sql`update transactions set metadata = metadata || ${sql.json({ swap_id: out.swapId })} where id = ${tx.id}`;
-  if (out.outcome === 'completed') await sql`select settle_trade(${tx.id}, 'verify', ${out.swapId ?? null})`;
-  else if (out.outcome === 'failed') await sql`select fail_trade(${tx.id}, 'verify', 'order_failed')`;
-  else if (out.outcome === 'pending') await sql`select mark_processing(${tx.id}, 'system')`;
-  else if (out.outcome === 'rejected') await sql`select fail_trade(${tx.id}, 'system', ${out.detail || 'rejected'})`; // no swap exists
-  else await sql`select set_tx_status(${tx.id}, 'UNKNOWN', 'system', ${sql.json({ reason: out.detail ?? 'no_definitive_response' })})`; // never a refund
-}
-
+// Reserve and settle in one database transaction: it happens completely or not at all.
 export async function executeTrade(userId: string, quoteId: string, idem: string) {
-  const sql = db();
+  await requireVerified(userId);
   const reference = `ZV-T-${randomBytes(10).toString('hex')}`;
-  let txId: string;
-  try { [{ reserve_trade: txId }] = await sql`select reserve_trade(${userId}, ${idem}, ${reference}, ${quoteId}) as reserve_trade`; }
-  catch (e: any) {
+  try {
+    return await db().begin(async (sql) => {
+      const [{ reserve_trade: id }] = await sql`select reserve_trade(${userId}, ${idem}, ${reference}, ${quoteId}) as reserve_trade`;
+      const [t] = await sql`select reference from transactions where id = ${id}`;
+      if (t.reference === reference) await sql`select settle_trade(${id}, 'system', ${reference})`;
+      const [after] = await sql`select reference, status from transactions where id = ${id}`;
+      return { reference: after.reference as string, status: after.status as string };
+    });
+  } catch (e: any) {
     if (e?.code === '23514' && e?.table_name === 'ledger_accounts') throw new HttpError(400, 'insufficient_funds');
     if (['quote_invalid', 'asset_disabled', 'insufficient_funds', 'account_restricted'].includes(e?.message)) throw new HttpError(e.message === 'account_restricted' ? 403 : e.message === 'asset_disabled' ? 503 : 400, e.message);
     throw e;
   }
-  const [tx] = await sql`select id, reference, status, asset, amount::text as amount, metadata from transactions where id = ${txId}`;
-  if (tx.reference !== reference) return { reference: tx.reference, status: tx.status }; // replay: never place a second order
-  await apply(tx, await qx().confirm(tx.metadata.bitnob_quote_id)); // column name kept from the first provider
-  const [after] = await sql`select reference, status from transactions where id = ${tx.id}`;
-  return after;
-}
-
-// Used by webhooks, on-read checks and the daily cron. Reads only: a quotation is never confirmed twice.
-export async function syncTrade(t: Tx) {
-  if (!['INITIATED', 'PENDING', 'PROCESSING', 'UNKNOWN'].includes(t.status)) return;
-  const [tx] = await db()`select id, metadata, created_at from transactions where id = ${t.id}`;
-  const s = await qx().findSwap(tx.metadata.bitnob_quote_id, tx.metadata.swap_id);
-  if (s) return apply(tx, { outcome: s.state, swapId: s.swapId });
-  if (Date.now() - new Date(tx.created_at).getTime() > 10 * 60_000) await db()`select flag_review(${tx.id}, 'verify', 'provider_not_found')`;
 }

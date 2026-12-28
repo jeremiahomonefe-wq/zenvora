@@ -5,6 +5,7 @@ import { Item, Panel, Round } from '../components/kit';
 import { Coin, Empty, Err, Modal, Note, Page, Row, Spin } from '../components/ui';
 import { errorText, get } from '../lib/api';
 import { fmt } from '../lib/format';
+import { SetupModal, useMe } from '../components/Setup';
 import { TxRow, type Tx } from './Activity';
 
 type Asset = { code: string; name: string; decimals: number; tradable: boolean; receivable: boolean; sendable: boolean };
@@ -29,11 +30,12 @@ function Spark({ asset }: { asset: string }) {
 }
 
 export default function Markets({ go }: { go: (v: string) => void }) {
+  const me = useMe(); const [setup, setSetup] = useState(false);
   const { assets, held, price, worth } = useCrypto(); const [search, setSearch] = useState(''); const [copied, setCopied] = useState('');
   const addrs = useQuery({ queryKey: ['mydeps'], queryFn: () => get<{ addresses: { chain: string; address: string }[] }>('/api/deposit-addresses') });
   const nets = useQuery({ queryKey: ['allnets', assets.data?.assets.map((a) => a.code)], enabled: !!assets.data, queryFn: async () =>
     Object.fromEntries(await Promise.all(assets.data!.assets.filter((a) => a.receivable).map(async (a) => [a.code, (await get<{ networks: { id: string }[] }>(`/api/crypto/networks?asset=${a.code}`)).networks.map((n) => n.id)]))) as Record<string, string[]> });
-  const addressOf = (c: string) => addrs.data?.addresses.find((a) => nets.data?.[c]?.includes(a.chain))?.address;
+  const addressOf = (c: string) => addrs.data?.addresses.find((a) => a.chain.endsWith('/' + c))?.address;
   const all = assets.data?.assets ?? [];
   const list = all.filter((a) => `${a.code} ${a.name}`.toLowerCase().includes(search.toLowerCase()));
   const unpriced = all.some((a) => held(a.code) !== '0' && !price(a.code));
@@ -41,6 +43,8 @@ export default function Markets({ go }: { go: (v: string) => void }) {
   return (
     <Page title="Wallets" onBack={() => go('home')}>
       <div className="text-center"><p className="text-sm text-neutral-500">Total crypto value</p><p className="text-4xl font-bold tracking-tight">{assets.data && !unpriced ? fmt(total, 'NGN') : '—'}</p></div>
+      {me.data && me.data.kycStatus !== 'verified' && <Item tint icon="shield" title="Verify your identity to use crypto" sub="Then receive, buy, sell and convert" onClick={() => setSetup(true)} />}
+      {setup && <SetupModal onClose={() => setSetup(false)} />}
       <input aria-label="Search wallets" placeholder="Search wallets" value={search} onChange={(e) => setSearch(e.target.value)} className="h-12 rounded-2xl bg-black/5 px-4 outline-none focus-visible:ring-2 focus-visible:ring-acc dark:bg-white/10" />
       <div className="flex gap-3 overflow-x-auto pb-1">{all.map((a) => <button key={a.code} aria-label={a.name} onClick={() => go('coin:' + a.code)} className="relative flex-none"><Coin code={a.code} />{held(a.code) !== '0' && <span className="absolute -bottom-0.5 -right-0.5 grid h-4 w-4 place-items-center rounded-full bg-emerald-500 text-white"><Icon n="check" className="h-2.5 w-2.5" /></span>}</button>)}</div>
       {assets.isPending ? <Spin /> : assets.isError ? <Err>{errorText(assets.error)}</Err> : !list.length ? <Empty icon="swap" title="No coins found">Coins appear here once they are switched on.</Empty> :

@@ -19,9 +19,9 @@ export const tradeRoutes: Route[] = [
 
   // The user always sees the rate, the fee and the final amount BEFORE confirming.
   { method: 'POST', path: '/api/trades/quote', auth: true, async handle(c) {
-    const b = parse(z.object({ side: z.enum(['buy', 'sell']), asset: z.string().max(8), amount: z.string().regex(/^[1-9]\d{0,17}$/) }), c.body);
+    const b = parse(z.object({ side: z.enum(['buy', 'sell']), asset: z.string().max(8), to: z.string().max(8).optional(), amount: z.string().regex(/^[1-9]\d{0,17}$/) }), c.body);
     await limit(`quote:${c.userId}`, 20, 60);
-    return createTradeQuote(c.userId!, b.side, b.asset, BigInt(b.amount));
+    return createTradeQuote(c.userId!, b.side, b.asset, BigInt(b.amount), b.to);
   } },
 
   { method: 'POST', path: '/api/trades', auth: true, async handle(c) {

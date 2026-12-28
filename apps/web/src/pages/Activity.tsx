@@ -13,10 +13,11 @@ const STATUS: Record<string, string> = { INITIATED: 'Started', PENDING: 'Pending
 const inflow = (t: string) => ['deposit', 'crypto_deposit', 'reward'].includes(t);
 export const TxRow = ({ t, onClick }: { t: Tx; onClick: () => void }) => {
   const up = inflow(t.type) || t.direction === 'credit', trade = t.type === 'buy' || t.type === 'sell';
+  const converted = t.type === 'sell' && !!t.recvAsset && t.recvAsset !== 'NGN';
   const tone = t.status === 'SUCCESSFUL' ? 'bg-emerald-500/10 text-emerald-600' : ['FAILED', 'EXPIRED', 'CANCELLED', 'REVERSED'].includes(t.status) ? 'bg-red-500/10 text-red-600' : 'bg-amber-500/10 text-amber-600';
   return (<button onClick={onClick} className="flex w-full items-center gap-3 py-3 text-left">
     <span className={`grid h-12 w-12 flex-none place-items-center rounded-full ${up ? 'bg-emerald-500/10 text-emerald-600' : trade ? 'bg-amber-500/10 text-amber-600' : 'bg-acc/10 text-acc'}`}><Icon n={trade ? 'swap' : up ? 'down' : 'up'} /></span>
-    <span className="min-w-0 flex-1"><b className="block truncate text-sm">{LABEL[t.type] ?? t.type}{t.coin ? ` · ${t.coin}` : t.bank ? ` · ${t.bank}` : ''}</b><small className="text-neutral-500">{lagos(t.createdAt)}</small></span>
+    <span className="min-w-0 flex-1"><b className="block truncate text-sm">{converted ? `Converted ${t.asset} to ${t.recvAsset}` : `${LABEL[t.type] ?? t.type}${t.coin ? ` · ${t.coin}` : t.bank ? ` · ${t.bank}` : ''}`}</b><small className="text-neutral-500">{lagos(t.createdAt)}</small></span>
     <span className="flex-none text-right"><b className={`block ${up ? 'text-emerald-600' : ''} ${t.status === 'FAILED' ? 'line-through opacity-50' : ''}`}>{trade ? '' : up ? '+' : '-'}{fmt(t.amountKobo, t.asset)}</b><span className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${tone}`}>{STATUS[t.status] ?? t.status}</span></span>
   </button>);
 };

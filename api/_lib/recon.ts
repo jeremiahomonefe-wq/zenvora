@@ -5,7 +5,7 @@ const cap = <T,>(a: T[]) => a.slice(0, 100);
 export async function ledgerMovement() {
   const rows = await db()`select j.provider, e.asset, sum(case when e.side = 'D' then e.amount else -e.amount end)::text as net
     from ledger_entries e join ledger_accounts a on a.id = e.account_id join ledger_journals j on j.id = e.journal_id
-    where a.kind in ('provider_clearing','trade_clearing') and j.provider in ('anchor','quidax') group by j.provider, e.asset`;
+    where a.kind in ('provider_clearing','trade_clearing') and j.provider in ('anchor','breet') group by j.provider, e.asset`;
   return rows.map((r) => ({ provider: r.provider as string, asset: r.asset as string, net: r.net as string }));
 }
 

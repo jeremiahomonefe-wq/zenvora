@@ -49,7 +49,9 @@ test('selfie: request shape and the name comes from the BVN record', async () =>
   let seen: any; const r = await sf(selfieOk(99.8), (u, i) => (seen = { u, i })).verifyBvnSelfie(pic);
   assert.equal(seen.u, 'https://api.dojah.io/api/v1/kyc/bvn/verify'); assert.equal(seen.i.method, 'POST'); assert.equal(seen.i.headers.Authorization, 'sk');
   assert.deepEqual(JSON.parse(seen.i.body), { bvn: '22222222222', selfie_image: '/9j/4AAQ', threshold: 90 });
-  assert.deepEqual(r, { outcome: 'match', firstName: 'JOHN', lastName: 'MUSA', confidence: 99.8 });
+  const { profile, ...result } = r;
+  assert.deepEqual(result, { outcome: 'match', firstName: 'JOHN', lastName: 'MUSA', confidence: 99.8 });
+  assert.equal(profile?.firstName, 'JOHN');
 });
 test('selfie: a weak or flagged match never verifies', async () => {
   assert.equal((await sf(selfieOk(60, false)).verifyBvnSelfie(pic)).outcome, 'no_match');

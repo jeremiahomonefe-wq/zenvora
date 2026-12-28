@@ -58,14 +58,13 @@ Application logs are structured JSON with a request id on every line (Vercel, Lo
 ## Rollback
 Deploy the previous Vercel build. Database migrations are additive; do not edit applied migrations, add a new numbered one.
 
-## Payment providers: Anchor and Quidax
-- Variables: see `.env.example`. Remove the old KORAPAY_* and BITNOB_* variables.
-- Anchor webhook URL: `https://YOUR-DOMAIN/api/webhooks/anchor` (events: payin.received, nip.transfer.*). Token = ANCHOR_WEBHOOK_TOKEN.
-- Quidax webhook URL: `https://YOUR-DOMAIN/api/webhooks/quidax`. Secret = QUIDAX_WEBHOOK_SECRET.
-- Anchor reserved accounts need a payments programme enabled on your production organisation.
-- Quidax requires IP whitelisting. Vercel needs static outbound IPs, or a fixed-IP relay set in QUIDAX_BASE_URL.
-- Buying and sending crypto use your company balances at Quidax; payouts use your Anchor source account. Keep them funded.
-
-### Confirm in sandbox before real money
-Quidax: sub-account creation, address creation, network codes (trc20, erc20, bep20, polygon, solana, bitcoin), deposit status values, sweep to the main account, webhook signature format.
-Anchor: reserved account creation, pay-in amounts (kobo), transfer statuses, webhook signature.
+## Providers: Anchor (Naira) and Breet (crypto)
+- Run migrations up to `0014`. Variables: see `.env.example`. Remove KORAPAY_*, BITNOB_* and QUIDAX_*.
+- Test your Anchor key: `node scripts/check-anchor.mjs`.
+- Anchor webhook: `https://YOUR-DOMAIN/api/webhooks/anchor` (customer.identification.*, payment.settled, nip.inbound.completed, nip.transfer.*).
+- Breet webhook: `https://YOUR-DOMAIN/api/webhooks/breet`.
+- Anchor sub-accounts work on the LIVE environment only, and Anchor must enable them on your FBO account.
+- Customer flow: BVN and selfie (Dojah) -> bank details form -> Anchor customer -> verification -> sub-account -> account number.
+- Crypto: Breet converts deposits into your Breet balance. Customers' coin balances are in this app's ledger, and buy, sell and convert are trades against your company.
+  You carry the price risk. Keep your Breet balance above what customers hold. Set fee and spread in Admin, Fee configuration.
+- Payouts leave your FBO account, not the customer's sub-account. Reconcile sub-ledger balances with Anchor.

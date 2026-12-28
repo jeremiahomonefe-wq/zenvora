@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon } from '../components/Icon';
 import { canScan, CoinPicker, Item, Keypad, Next, Panel, Qr, Round, Scanner } from '../components/kit';
 import { Banks, SetupModal, useMe } from '../components/Setup';
-import { Btn, Coin, digits, Empty, Err, Input, Modal, Note, Page, Row, Segmented, Spin } from '../components/ui';
+import { Btn, Coin, digits, Empty, Err, Input, Modal, Note, Page, Row, Segmented, Select, Spin } from '../components/ui';
 import { errorText, get, post, secure } from '../lib/api';
 import { decToInt, decimals, fmt, intToDec, lagos, uuid } from '../lib/format';
 
@@ -20,24 +20,46 @@ const Chip = ({ on, ...p }: { on?: boolean; children: any; onClick: () => void }
 const CATEGORIES = [['food', 'Food', '🍕'], ['groceries', 'Groceries', '🍎'], ['bills', 'Bills', '💡'], ['family', 'Family', '👪'], ['savings', 'Savings', '🏦'], ['business', 'Business', '💼']] as const;
 
 type Va = { accountNumber: string; accountName: string; bankName: string };
+type VaState = { stage: 'details' | 'pending' | 'rejected' | 'ready'; account: Va | null; prefill?: { phone: string; dob: string; gender: string } };
+
+// The bank needs these to open an account. What the BVN record holds is already filled in.
+function BankDetails({ prefill, done }: { prefill?: VaState['prefill']; done: (r: VaState) => void }) {
+  const [f, setF] = useState({ phone: prefill?.phone ?? '', dob: prefill?.dob ?? '', gender: prefill?.gender ?? '', address: '', city: '', state: '', postalCode: '' });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const m = useMutation({ mutationFn: () => secure<VaState>('POST', '/api/virtual-account', f, true), onSuccess: done });
+  const ok = /^0\d{10}$/.test(f.phone) && f.dob && f.gender && f.address.length >= 5 && f.city.length >= 2 && f.state && /^\d{6}$/.test(f.postalCode);
+  return (<Panel className="flex flex-col gap-3">
+    <b className="text-lg">Your bank details</b><Note>Your name comes from your BVN. Phone, date of birth and gender must match it too.</Note>
+    <Input label="Phone number on your BVN" inputMode="numeric" autoComplete="tel" placeholder="08012345678" value={f.phone} onChange={(e) => setF({ ...f, phone: digits(e.target.value, 11) })} />
+    <div className="grid grid-cols-2 gap-3"><Input label="Date of birth" type="date" value={f.dob} onChange={set('dob')} />
+      <Select label="Gender" value={f.gender} onChange={set('gender')}><option value="">Choose</option><option>Male</option><option>Female</option></Select></div>
+    <Input label="Home address" autoComplete="street-address" value={f.address} onChange={set('address')} />
+    <div className="grid grid-cols-2 gap-3"><Input label="City" autoComplete="address-level2" value={f.city} onChange={set('city')} />
+      <Select label="State" value={f.state} onChange={set('state')}><option value="">Choose</option>{STATES.map((x) => <option key={x}>{x}</option>)}</Select></div>
+    <Input label="Postal code" inputMode="numeric" autoComplete="postal-code" value={f.postalCode} onChange={(e) => setF({ ...f, postalCode: digits(e.target.value, 6) })} />
+    <Err>{m.isError && errorText(m.error)}</Err>
+    <Btn tone="acc" busy={m.isPending} disabled={!ok} onClick={() => m.mutate()}>Create my account number</Btn></Panel>);
+}
+const STATES = 'Abia,Adamawa,Akwa Ibom,Anambra,Bauchi,Bayelsa,Benue,Borno,Cross River,Delta,Ebonyi,Edo,Ekiti,Enugu,FCT,Gombe,Imo,Jigawa,Kaduna,Kano,Katsina,Kebbi,Kogi,Kwara,Lagos,Nasarawa,Niger,Ogun,Ondo,Osun,Oyo,Plateau,Rivers,Sokoto,Taraba,Yobe,Zamfara'.split(',');
+
 export function TopUp({ go }: { go: Go }) {
   const qc = useQueryClient(); const me = useMe(); const [copied, setCopied] = useState(false); const [setup, setSetup] = useState(false);
-  const q = useQuery({ queryKey: ['va'], queryFn: () => get<{ account: Va | null }>('/api/virtual-account') });
-  const make = useMutation({ mutationFn: () => post<{ account: Va }>('/api/virtual-account', {}), onSuccess: (r) => qc.setQueryData(['va'], r) });
+  const verified = me.data?.kycStatus === 'verified';
+  const q = useQuery({ queryKey: ['va'], queryFn: () => get<VaState>('/api/virtual-account'), refetchInterval: (x) => (x.state.data?.stage === 'pending' ? 6000 : false) });
   const a = q.data?.account;
   const copy = () => navigator.clipboard?.writeText(a!.accountNumber).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
   const share = () => (navigator.share ? navigator.share({ text: `${a!.bankName}\n${a!.accountNumber}\n${a!.accountName}` }).catch(() => {}) : copy());
   return (
     <Page title="Add money" onBack={() => go('home')}>
-      {q.isPending ? <Spin /> : q.isError ? <Err>{errorText(q.error)}</Err> : a ? <>
+      {q.isPending || me.isPending ? <Spin /> : q.isError ? <Err>{errorText(q.error)}</Err> : a ? <>
         <Panel className="flex flex-col gap-4"><div className="flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-acc/15 text-acc"><Icon n="bank" /></span><span><b className="block">Bank transfer</b><small className="text-neutral-500">From any bank app or USSD</small></span></div>
           <div><small className="text-neutral-500">Your {a.bankName} account number</small><p className="text-4xl font-extrabold tracking-wide">{a.accountNumber.replace(/(\d{3})(\d{3})(\d+)/, '$1 $2 $3')}</p><small className="text-neutral-500">{a.accountName}</small></div>
           <div className="grid grid-cols-2 gap-3"><button onClick={copy} className="h-14 rounded-full bg-acc/15 font-bold text-acc">{copied ? 'Copied' : 'Copy number'}</button><button onClick={share} className="h-14 rounded-full bg-acc font-bold text-white">Share details</button></div></Panel>
-        <Note>Money sent to this account is added to your balance automatically, usually within minutes. It is yours alone.</Note>
-      </> : <Panel className="flex flex-col items-center gap-3 !py-8 text-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-acc/15 text-acc"><Icon n="bank" className="h-7 w-7" /></span><b className="text-lg">Get your own account number</b><Note>Transfer to it from any bank to fund your wallet.</Note>
-        <Err>{make.isError && errorText(make.error)}</Err>
-        {me.data?.kycStatus === 'verified' ? <Btn tone="acc" busy={make.isPending} onClick={() => make.mutate()}>Create my account number</Btn> : <Btn tone="acc" onClick={() => setSetup(true)}>Verify identity first</Btn>}</Panel>}
-      <Item tint icon="down" title="Receive crypto" sub="Deposit coins, then sell them for Naira" onClick={() => go('markets')} />
+        <Note>Money sent to this account is added to your balance automatically. It is yours alone.</Note>
+      </> : !verified ? <Empty icon="shield" title="Verify your identity first">It takes about a minute, then you get your own account number.</Empty>
+        : q.data.stage === 'pending' ? <Empty icon="clock" title="We are opening your account">The bank is checking your details. This page updates by itself.</Empty>
+        : <>{q.data.stage === 'rejected' && <Err>The bank could not confirm your details. Check they match your BVN and try again.</Err>}<BankDetails prefill={q.data.prefill} done={(r) => qc.setQueryData<VaState>(['va'], r)} /></>}
+      {!verified && me.data && <Btn tone="acc" onClick={() => setSetup(true)}>Verify identity</Btn>}
       <Item icon="doc" title="Top-up history" sub="See money you have received" onClick={() => go('history')} />
       {setup && <SetupModal onClose={() => setSetup(false)} />}
     </Page>
@@ -107,33 +129,35 @@ export function Withdraw({ go }: { go: Go }) {
 // Buy and sell, shown as a converter between Naira and a coin.
 export function Trade({ go, start, asset }: { go: Go; start: 'buy' | 'sell'; asset: string }) {
   const qc = useQueryClient(); const key = useKey();
-  const [side, setSide] = useState(start); const [coin, setCoin] = useState(asset); const [amt, setAmt] = useState('');
+  const [from, setFrom] = useState(start === 'buy' ? 'NGN' : asset); const [to, setTo] = useState(start === 'buy' ? asset : 'NGN'); const [amt, setAmt] = useState('');
+  const side = from === 'NGN' ? 'buy' : 'sell', coin = from === 'NGN' ? to : from;
   const assets = useQuery({ queryKey: ['assets'], queryFn: () => get<{ assets: { code: string; tradable: boolean }[] }>('/api/assets') });
-  const coins = assets.data?.assets.filter((a) => a.tradable).map((a) => a.code) ?? [coin];
-  const from = side === 'buy' ? 'NGN' : coin, to = side === 'buy' ? coin : 'NGN';
+  const coins = ['NGN', ...(assets.data?.assets.filter((a) => a.tradable).map((a) => a.code) ?? [])];
   const minor = decToInt(amt, decimals(from)), balance = useBalance(from);
-  const q = useMutation({ mutationFn: () => post<Quote>('/api/trades/quote', { side, asset: coin, amount: minor }) });
+  const q = useMutation({ mutationFn: () => post<Quote>('/api/trades/quote', { side, asset: coin, amount: minor, ...(side === 'sell' && to !== 'NGN' ? { to } : {}) }) });
   const quote = q.data; const [left, setLeft] = useState(0);
   useEffect(() => { if (!quote) return; const tick = () => setLeft(Math.max(0, Math.round((new Date(quote.expiresAt).getTime() - Date.now()) / 1000))); tick(); const t = setInterval(tick, 500); return () => clearInterval(t); }, [quote]);
   const c = useMutation({ mutationFn: () => post<{ reference: string }>('/api/trades', { quoteId: quote!.quoteId, idempotencyKey: key.get() }), onSuccess: (r) => { refresh(qc); go('done:' + r.reference); } });
   const reset = () => { q.reset(); c.reset(); key.renew(); };
   const over = !!minor && BigInt(minor) > BigInt(balance);
-  const box = (label: string, code: string, value: React.ReactNode, extra?: React.ReactNode) => (
+  // choosing the coin already on the other side swaps the two
+  const choose = (which: 'from' | 'to', v: string) => { if (which === 'from') { if (v === to) setTo(from); setFrom(v); } else { if (v === from) setFrom(to); setTo(v); } setAmt(''); reset(); };
+  const box = (label: string, which: 'from' | 'to', code: string, value: React.ReactNode, extra?: React.ReactNode) => (
     <div className="card !p-4"><div className="flex justify-between text-xs text-neutral-500"><span>{label}</span>{extra}</div>
-      <div className="mt-2 flex items-center justify-between gap-3">{value}{code === 'NGN' ? <span className="flex h-12 items-center gap-2 rounded-full bg-black/5 pl-2 pr-4 font-bold dark:bg-white/10"><Coin code="NGN" size="h-8 w-8 text-sm" />NGN</span> : <CoinPicker value={code} options={coins} set={(v) => { setCoin(v); setAmt(''); reset(); }} />}</div></div>);
+      <div className="mt-2 flex items-center justify-between gap-3">{value}<CoinPicker value={code} options={coins} set={(v) => choose(which, v)} /></div></div>);
   return (
     <Page title="Convert" onBack={() => go('coin:' + coin)}>
       <div className="relative flex flex-col gap-2">
-        {box('From', from, <input aria-label="Amount to convert" inputMode="decimal" placeholder="0" value={amt} onChange={(e) => { setAmt(e.target.value.replace(/[^0-9.]/g, '')); reset(); }} className="min-w-0 flex-1 bg-transparent text-3xl font-bold outline-none" />,
+        {box('From', 'from', from, <input aria-label="Amount to convert" inputMode="decimal" placeholder="0" value={amt} onChange={(e) => { setAmt(e.target.value.replace(/[^0-9.]/g, '')); reset(); }} className="min-w-0 flex-1 bg-transparent text-3xl font-bold outline-none" />,
           <span>Balance {fmt(balance, from)} <button className="ml-1 font-bold text-acc" onClick={() => { setAmt(plain(BigInt(balance), from)); reset(); }}>MAX</button></span>)}
-        <button aria-label="Swap direction" onClick={() => { setSide(side === 'buy' ? 'sell' : 'buy'); setAmt(''); reset(); }} className="absolute left-1/2 top-1/2 z-10 grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-black/10 bg-white text-acc shadow-lift dark:border-white/10 dark:bg-panel"><Icon n="swap" className="h-5 w-5 rotate-90" /></button>
-        {box('To', to, <b className="min-w-0 flex-1 break-words text-3xl">{quote ? fmt(quote.receiveAmount, quote.receiveAsset).replace(` ${quote.receiveAsset}`, '') : '0'}</b>)}
+        <button aria-label="Swap direction" onClick={() => { setFrom(to); setTo(from); setAmt(''); reset(); }} className="absolute left-1/2 top-1/2 z-10 grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-black/10 bg-white text-acc shadow-lift dark:border-white/10 dark:bg-panel"><Icon n="swap" className="h-5 w-5 rotate-90" /></button>
+        {box('To', 'to', to, <b className="min-w-0 flex-1 break-words text-3xl">{quote ? fmt(quote.receiveAmount, quote.receiveAsset).replace(` ${quote.receiveAsset}`, '') : '0'}</b>)}
       </div>
       <Err>{(over && `That is more than your ${from} balance.`) || (q.isError && errorText(q.error))}</Err>
       {!quote ? <Btn tone="acc" disabled={!minor || minor === '0' || over} busy={q.isPending} onClick={() => q.mutate()}>Get quote</Btn> : <Btn tone="soft" onClick={reset}>Change amount</Btn>}
       {quote && <Modal title="Your quote" onClose={reset}>
         <Panel className="flex flex-col gap-3"><Row k="You send" v={fmt(quote.sendAmount, quote.sendAsset)} /><Row k="Our fee" v={fmt(quote.feeAmount, quote.sendAsset)} /><Row k="Rate" v={quote.quotedPrice} /><Row k="You receive" v={fmt(quote.receiveAmount, quote.receiveAsset)} strong /></Panel>
-        <span className="h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/10"><span className="block h-full bg-acc transition-all" style={{ width: `${Math.min(100, (left / 15) * 100)}%` }} /></span>
+        <span className="h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/10"><span className="block h-full bg-acc transition-all" style={{ width: `${Math.min(100, (left / 30) * 100)}%` }} /></span>
         <Note>{left > 0 ? `Price held for ${left}s` : 'This price has expired.'}</Note><Err>{c.isError && errorText(c.error)}</Err>
         {left > 0 ? <Btn tone="acc" busy={c.isPending} onClick={() => c.mutate()}>Confirm conversion</Btn> : <Btn onClick={() => q.mutate()}>Get a new quote</Btn>}
       </Modal>}
@@ -146,7 +170,7 @@ const useNetworks = (asset: string) => useQuery({ queryKey: ['nets', asset], que
 export function Receive({ go, asset }: { go: Go; asset: string }) {
   const nets = useNetworks(asset); const [chain, setChain] = useState(''); const [copied, setCopied] = useState(false);
   useEffect(() => { if (!chain && nets.data?.networks.length === 1) setChain(nets.data.networks[0].id); }, [nets.data]);
-  const addr = useQuery({ queryKey: ['depaddr', chain], enabled: !!chain, queryFn: () => get<{ address: string }>(`/api/crypto/deposit-address/${chain}`), retry: false });
+  const addr = useQuery({ queryKey: ['depaddr', chain, asset], enabled: !!chain, queryFn: () => get<{ address: string }>(`/api/crypto/deposit-address/${chain}?asset=${asset}`), retry: false });
   const net = nets.data?.networks.find((n) => n.id === chain);
   const copy = () => navigator.clipboard?.writeText(addr.data!.address).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
   return (

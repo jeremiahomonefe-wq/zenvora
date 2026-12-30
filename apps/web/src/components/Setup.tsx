@@ -1,4 +1,4 @@
-import { ForgotPin } from '../pages/Pay';
+import { ForgotPin } from './ForgotPin';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon } from './Icon';

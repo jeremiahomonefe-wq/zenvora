@@ -1,22 +1,36 @@
-import { Bills, SendUser } from './pages/Pay';
-import { useEffect, useState } from 'react';
+import { Spin } from './components/ui';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { session } from './lib/api';
 import { navigate, registerWorker, viewFromHash } from './lib/nav';
 registerWorker();
 import { Icon, Logo } from './components/Icon';
-import AuthFlow from './pages/Auth';
 import Home from './pages/Home';
-import Settings from './pages/Settings';
 import { History, Order } from './pages/Activity';
-import { Receive, SendCrypto, TopUp, Trade, Withdraw } from './pages/Money';
-import { Alerts, Notifications, Rewards, Statements, Support } from './pages/Engage';
-import Markets, { CoinPage } from './pages/Markets';
 import { get } from './lib/api';
 import { Fab, PinLock, Splash } from './components/Screens';
 import { useQuery } from '@tanstack/react-query';
 
-const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000, refetchOnWindowFocus: false } } });
+// Screens download when first needed, then stay cached.
+const AuthFlow = lazy(() => import('./pages/Auth'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Markets = lazy(() => import('./pages/Markets'));
+const CoinPage = lazy(() => import('./pages/Markets').then((m) => ({ default: m.CoinPage })));
+const Bills = lazy(() => import('./pages/Pay').then((m) => ({ default: m.Bills })));
+const SendUser = lazy(() => import('./pages/Pay').then((m) => ({ default: m.SendUser })));
+const Receive = lazy(() => import('./pages/Money').then((m) => ({ default: m.Receive })));
+const SendCrypto = lazy(() => import('./pages/Money').then((m) => ({ default: m.SendCrypto })));
+const TopUp = lazy(() => import('./pages/Money').then((m) => ({ default: m.TopUp })));
+const Trade = lazy(() => import('./pages/Money').then((m) => ({ default: m.Trade })));
+const Withdraw = lazy(() => import('./pages/Money').then((m) => ({ default: m.Withdraw })));
+const Alerts = lazy(() => import('./pages/Engage').then((m) => ({ default: m.Alerts })));
+const Notifications = lazy(() => import('./pages/Engage').then((m) => ({ default: m.Notifications })));
+const Rewards = lazy(() => import('./pages/Engage').then((m) => ({ default: m.Rewards })));
+const Statements = lazy(() => import('./pages/Engage').then((m) => ({ default: m.Statements })));
+const Support = lazy(() => import('./pages/Engage').then((m) => ({ default: m.Support })));
+const preload = () => { import('./pages/Engage'); import('./pages/Markets'); import('./pages/Money'); import('./pages/Pay'); import('./pages/Settings'); };
+
+const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, gcTime: 10 * 60_000, refetchOnWindowFocus: false } } });
 const NAV = [['home', 'Home', 'home'], ['markets', 'Crypto', 'swap'], ['history', 'Activity', 'list'], ['rewards', 'Rewards', 'plus'], ['settings', 'Account', 'user']] as const;
 
 function Shell() {
@@ -25,6 +39,10 @@ function Shell() {
     addEventListener('popstate', sync); addEventListener('zv:nav', sync); addEventListener('hashchange', sync);
     return () => { removeEventListener('popstate', sync); removeEventListener('zv:nav', sync); removeEventListener('hashchange', sync); }; }, []);
   const cli = useQueryClient();
+  useEffect(() => { // fetch what the next taps will need, and the other screens' code, while the person reads this one
+    for (const [key, url] of [['me', '/api/me'], ['wallet', '/api/wallet'], ['payout', '/api/payout-accounts'], ['assets', '/api/assets'], ['prices', '/api/prices']] as const) cli.prefetchQuery({ queryKey: [key], queryFn: () => get(url) });
+    const t = setTimeout(preload, 1200); return () => clearTimeout(t);
+  }, []);
   useEffect(() => { // coming back from the payment page: show that order straight away
     const ref = new URLSearchParams(location.search).get('deposit');
     if (ref && /^[A-Za-z0-9-]{8,60}$/.test(ref)) { history.replaceState(null, '', '/#/' + encodeURIComponent('done:' + ref)); setView('done:' + ref); }
@@ -42,6 +60,7 @@ function Shell() {
         <button onClick={() => go('notifications')} aria-label={`Notifications${unread.data?.unread ? `, ${unread.data.unread} unread` : ''}`} className="absolute right-4 top-4 z-10 grid h-11 w-11 place-items-center rounded-full bg-black/5 dark:bg-white/10 md:right-10 md:top-7">
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 0 0 4 0" /></svg>
           {!!unread.data?.unread && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-xs font-bold text-white">{unread.data.unread > 9 ? '9+' : unread.data.unread}</span>}</button>
+        <Suspense fallback={<Spin />}>
         {view === 'home' && <Home go={go} />}
         {view === 'topup' && <TopUp go={go} />}
         {view === 'markets' && <Markets go={go} />}
@@ -61,6 +80,7 @@ function Shell() {
         {view === 'alerts' && <Alerts go={go} />}
         {view === 'statements' && <Statements go={go} />}
         {base === 'support' && <Support go={go} id={view.includes(':') ? view.slice(8) : undefined} />}
+        </Suspense>
       </main>
       {view === 'home' && <Fab go={go} />}
       <nav className="fixed inset-x-0 bottom-0 z-10 flex justify-around border-t border-black/10 bg-paper/90 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur dark:border-white/10 dark:bg-night/90 md:hidden">
@@ -79,5 +99,5 @@ export default function App() {
     Promise.resolve(session.restore()).finally(() => { booting = false; }); // only a reopened session is locked, not a fresh sign-in
   }, []);
   if (state === 'loading') return <Splash />;
-  return <QueryClientProvider client={qc}>{state !== 'in' ? <AuthFlow /> : locked ? <PinLock onOpen={() => setLocked(false)} /> : <Shell />}</QueryClientProvider>;
+  return <QueryClientProvider client={qc}>{state !== 'in' ? <Suspense fallback={<Splash />}><AuthFlow /></Suspense> : locked ? <PinLock onOpen={() => setLocked(false)} /> : <Shell />}</QueryClientProvider>;
 }

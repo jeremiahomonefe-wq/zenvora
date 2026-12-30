@@ -6,6 +6,7 @@ import { verifyAnchorWebhook } from './_lib/anchor.js';
 import { verifyBreetWebhook } from './_lib/breet.js';
 import { applyEvent } from './_lib/events.js';
 import { report } from './_lib/monitor.js';
+import { later } from './_lib/later.js';
 import { flushOutbox } from './_lib/notify.js';
 
 export const config = { api: { bodyParser: false } };
@@ -21,7 +22,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = String((provider === 'breet' ? p.eventId : p.data?.id) ?? '') || createHash('sha256').update(raw).digest('hex');
   try {
     await applyEvent(provider, p, key);
-    await flushOutbox(5).catch(() => {});
+    later(flushOutbox(5));
     return res.status(200).json({ received: true });
   } catch (e) {
     await report(e, { where: 'webhook', provider });

@@ -15,6 +15,7 @@ import { extraRoutes } from './_routes/extras.js';
 import { adminPageRoutes } from './_routes/adminPages.js';
 import { assertServiceOn } from './_lib/services.js';
 import { db } from './_lib/db.js';
+import { later } from './_lib/later.js';
 import { safeEq } from './_lib/secrets.js';
 import { health } from './_lib/health.js';
 import { authRoutes } from './_routes/auth.js';
@@ -66,15 +67,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     await assertServiceOn(req.method!, path);
     if (route.secure) { opened = await openEnvelope(req.method!, path, req.body); c.body = opened.data; }
     const out = await route.handle(c);
-    if ((req.method !== 'GET' && path !== '/api/channel/handshake') || route.webhook) await flushOutbox(3).catch(() => {});   // send any queued emails
+    if ((req.method !== 'GET' && path !== '/api/channel/handshake') || route.webhook) later(flushOutbox(3)); // emails, push and checks run after the reply is sent
     if (out === RAW) return;
-    await record(200, null, c.ip);
+    later(record(200, null, c.ip));
     return res.status(200).json(opened ? opened.seal(out) : out);
   } catch (e) {
     const err = e instanceof HttpError ? e : new HttpError(500, 'internal_error');
     if (!(e instanceof HttpError)) log('error', 'unhandled', { rid, path, e: String((e as Error)?.stack ?? e).split('\n')[0] });
-    await record(err.status, err.code, clientIp(req));
-    if (err.status >= 500 && err.code !== 'service_paused') await report(e, { path: path.replace(/[0-9a-f-]{16,}/gi, ':id') });
+    later(record(err.status, err.code, clientIp(req)));
+    if (err.status >= 500 && err.code !== 'service_paused') later(report(e, { path: path.replace(/[0-9a-f-]{16,}/gi, ':id') }));
     if (err.extra?.retryAfter) res.setHeader('retry-after', String(err.extra.retryAfter));
     return res.status(err.status).json({ error: { code: err.code, message: err.message === err.code ? describe(err.code, err.extra) : err.message, requestId: rid, ...(err.extra?.fields ? { fields: err.extra.fields } : {}) } });
   }

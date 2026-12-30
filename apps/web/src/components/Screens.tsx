@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Icon, Logo } from './Icon';
 import { Modal } from './ui';
-import { ForgotPin } from '../pages/Pay';
+import { ForgotPin } from './ForgotPin';
 import { errorText, get, logout, secure } from '../lib/api';
 
 export const Splash = () => (

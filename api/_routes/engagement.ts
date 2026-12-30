@@ -79,9 +79,9 @@ export const engagementRoutes: Route[] = [
   // PRICES AND ALERTS ---------------------------------------------------------------------------
   { method: 'GET', path: '/api/prices', auth: true, async handle() {
     const rows = await db()`select code from assets where enabled and kind = 'crypto' order by code`;
-    const prices: unknown[] = [];
-    for (const r of rows) { if (!CATALOG[r.code]?.tradable) continue; try { prices.push(await getPrice(r.code)); } catch { /* skip a coin whose price is unavailable */ } }
-    return { prices };
+    // all coins at once; one that fails is simply left out
+    const all = await Promise.allSettled(rows.filter((r) => CATALOG[r.code]?.tradable).map((r) => getPrice(r.code)));
+    return { prices: all.flatMap((p) => (p.status === 'fulfilled' ? [p.value] : [])) };
   } },
   { method: 'GET', path: '/api/price-alerts', auth: true, async handle(c) {
     const rows = await db()`select id, asset, direction, target_kobo::text as target, status, created_at, triggered_at, triggered_kobo::text as triggered from price_alerts where user_id = ${c.userId!} and status <> 'cancelled' order by created_at desc limit 50`;

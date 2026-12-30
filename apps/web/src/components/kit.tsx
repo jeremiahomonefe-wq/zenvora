@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import QRCode from 'qrcode';
 import { Icon } from './Icon';
 import { Btn, Coin, Err, Modal } from './ui';
 
@@ -31,7 +30,7 @@ export function Keypad({ value, onChange, places = 2 }: { value: string; onChang
 
 export function Qr({ text }: { text: string }) {
   const [src, setSrc] = useState('');
-  useEffect(() => { QRCode.toDataURL(text, { width: 480, margin: 1 }).then(setSrc).catch(() => setSrc('')); }, [text]);
+  useEffect(() => { import('qrcode').then((m) => m.default.toDataURL(text, { width: 480, margin: 1 })).then(setSrc).catch(() => setSrc('')); }, [text]);
   return src ? <img src={src} alt={`QR code for ${text}`} className="h-52 w-52 rounded-2xl" /> : <span className="h-52 w-52 animate-pulse rounded-2xl bg-black/10" />;
 }
 

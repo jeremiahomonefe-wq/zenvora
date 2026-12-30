@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon } from '../components/Icon';
 import { canScan, CoinPicker, Item, Keypad, Next, Panel, Qr, Round, Scanner } from '../components/kit';
 import { Banks, SetupModal, useMe } from '../components/Setup';
-import { Btn, Coin, digits, Empty, Err, Input, Modal, Note, Page, Row, Segmented, Select, Spin } from '../components/ui';
+import { Btn, Coin, digits, Empty, Err, Input, Modal, Note, Page, Row, Segmented, Spin } from '../components/ui';
 import { errorText, get, post, secure } from '../lib/api';
 import { decToInt, decimals, fmt, intToDec, lagos, uuid } from '../lib/format';
 
@@ -20,32 +20,11 @@ const Chip = ({ on, ...p }: { on?: boolean; children: any; onClick: () => void }
 const CATEGORIES = [['food', 'Food', '🍕'], ['groceries', 'Groceries', '🍎'], ['bills', 'Bills', '💡'], ['family', 'Family', '👪'], ['savings', 'Savings', '🏦'], ['business', 'Business', '💼']] as const;
 
 type Va = { accountNumber: string; accountName: string; bankName: string };
-type VaState = { stage: 'details' | 'pending' | 'rejected' | 'ready'; account: Va | null; prefill?: { phone: string; dob: string; gender: string } };
-
-// The bank needs these to open an account. What the BVN record holds is already filled in.
-function BankDetails({ prefill, done }: { prefill?: VaState['prefill']; done: (r: VaState) => void }) {
-  const [f, setF] = useState({ phone: prefill?.phone ?? '', dob: prefill?.dob ?? '', gender: prefill?.gender ?? '', address: '', city: '', state: '', postalCode: '' });
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const m = useMutation({ mutationFn: () => secure<VaState>('POST', '/api/virtual-account', f, true), onSuccess: done });
-  const ok = /^0\d{10}$/.test(f.phone) && f.dob && f.gender && f.address.length >= 5 && f.city.length >= 2 && f.state && /^\d{6}$/.test(f.postalCode);
-  return (<Panel className="flex flex-col gap-3">
-    <b className="text-lg">Your bank details</b><Note>Your name comes from your BVN. Phone, date of birth and gender must match it too.</Note>
-    <Input label="Phone number on your BVN" inputMode="numeric" autoComplete="tel" placeholder="08012345678" value={f.phone} onChange={(e) => setF({ ...f, phone: digits(e.target.value, 11) })} />
-    <div className="grid grid-cols-2 gap-3"><Input label="Date of birth" type="date" value={f.dob} onChange={set('dob')} />
-      <Select label="Gender" value={f.gender} onChange={set('gender')}><option value="">Choose</option><option>Male</option><option>Female</option></Select></div>
-    <Input label="Home address" autoComplete="street-address" value={f.address} onChange={set('address')} />
-    <div className="grid grid-cols-2 gap-3"><Input label="City" autoComplete="address-level2" value={f.city} onChange={set('city')} />
-      <Select label="State" value={f.state} onChange={set('state')}><option value="">Choose</option>{STATES.map((x) => <option key={x}>{x}</option>)}</Select></div>
-    <Input label="Postal code" inputMode="numeric" autoComplete="postal-code" value={f.postalCode} onChange={(e) => setF({ ...f, postalCode: digits(e.target.value, 6) })} />
-    <Err>{m.isError && errorText(m.error)}</Err>
-    <Btn tone="acc" busy={m.isPending} disabled={!ok} onClick={() => m.mutate()}>Create my account number</Btn></Panel>);
-}
-const STATES = 'Abia,Adamawa,Akwa Ibom,Anambra,Bauchi,Bayelsa,Benue,Borno,Cross River,Delta,Ebonyi,Edo,Ekiti,Enugu,FCT,Gombe,Imo,Jigawa,Kaduna,Kano,Katsina,Kebbi,Kogi,Kwara,Lagos,Nasarawa,Niger,Ogun,Ondo,Osun,Oyo,Plateau,Rivers,Sokoto,Taraba,Yobe,Zamfara'.split(',');
-
 export function TopUp({ go }: { go: Go }) {
   const qc = useQueryClient(); const me = useMe(); const [copied, setCopied] = useState(false); const [setup, setSetup] = useState(false);
   const verified = me.data?.kycStatus === 'verified';
-  const q = useQuery({ queryKey: ['va'], queryFn: () => get<VaState>('/api/virtual-account'), refetchInterval: (x) => (x.state.data?.stage === 'pending' ? 6000 : false) });
+  const q = useQuery({ queryKey: ['va'], queryFn: () => get<{ account: Va | null }>('/api/virtual-account') });
+  const make = useMutation({ mutationFn: () => post<{ account: Va }>('/api/virtual-account', {}), onSuccess: (r) => qc.setQueryData(['va'], r) });
   const a = q.data?.account;
   const copy = () => navigator.clipboard?.writeText(a!.accountNumber).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
   const share = () => (navigator.share ? navigator.share({ text: `${a!.bankName}\n${a!.accountNumber}\n${a!.accountName}` }).catch(() => {}) : copy());
@@ -56,10 +35,9 @@ export function TopUp({ go }: { go: Go }) {
           <div><small className="text-neutral-500">Your {a.bankName} account number</small><p className="text-4xl font-extrabold tracking-wide">{a.accountNumber.replace(/(\d{3})(\d{3})(\d+)/, '$1 $2 $3')}</p><small className="text-neutral-500">{a.accountName}</small></div>
           <div className="grid grid-cols-2 gap-3"><button onClick={copy} className="h-14 rounded-full bg-acc/15 font-bold text-acc">{copied ? 'Copied' : 'Copy number'}</button><button onClick={share} className="h-14 rounded-full bg-acc font-bold text-white">Share details</button></div></Panel>
         <Note>Money sent to this account is added to your balance automatically. It is yours alone.</Note>
-      </> : !verified ? <Empty icon="shield" title="Verify your identity first">It takes about a minute, then you get your own account number.</Empty>
-        : q.data.stage === 'pending' ? <Empty icon="clock" title="We are opening your account">The bank is checking your details. This page updates by itself.</Empty>
-        : <>{q.data.stage === 'rejected' && <Err>The bank could not confirm your details. Check they match your BVN and try again.</Err>}<BankDetails prefill={q.data.prefill} done={(r) => qc.setQueryData<VaState>(['va'], r)} /></>}
-      {!verified && me.data && <Btn tone="acc" onClick={() => setSetup(true)}>Verify identity</Btn>}
+      </> : !verified ? <><Empty icon="shield" title="Verify your identity first">It takes about a minute, then you get your own account number.</Empty><Btn tone="acc" onClick={() => setSetup(true)}>Verify identity</Btn></>
+        : <Panel className="flex flex-col items-center gap-3 !py-8 text-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-acc/15 text-acc"><Icon n="bank" className="h-7 w-7" /></span><b className="text-lg">Get your own account number</b><Note>Transfer to it from any bank to fund your wallet.</Note>
+          <Err>{make.isError && errorText(make.error)}</Err><Btn tone="acc" busy={make.isPending} onClick={() => make.mutate()}>Create my account number</Btn></Panel>}
       <Item icon="doc" title="Top-up history" sub="See money you have received" onClick={() => go('history')} />
       {setup && <SetupModal onClose={() => setSetup(false)} />}
     </Page>

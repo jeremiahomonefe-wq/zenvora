@@ -9,10 +9,12 @@ export async function assertPin(userId: string, pin: string) {
   const [s] = await sql`select pin_hash, pin_failed_count, pin_locked_until from user_security where user_id = ${userId}`;
   if (!s?.pin_hash) throw new HttpError(403, 'pin_not_set');
   if (s.pin_locked_until && new Date(s.pin_locked_until) > new Date()) throw new HttpError(423, 'pin_locked');
-  if (await verifyPin(s.pin_hash, pin)) { await sql`update user_security set pin_failed_count = 0 where user_id = ${userId}`; return; }
-  const [u] = await sql`
-    update user_security set pin_failed_count = pin_failed_count + 1,
-      pin_locked_until = case when pin_failed_count + 1 >= ${cfg.max} then now() + ${cfg.mins + ' minutes'}::interval else pin_locked_until end
-    where user_id = ${userId} returning pin_failed_count`;
+  if (s.pin_locked_until) await sql`update user_security set pin_failed_count = 0, pin_locked_until = null where user_id = ${userId} and pin_locked_until <= now()`;
+  // Claim the attempt BEFORE checking it, in one statement: parallel guesses cannot all slip past the limit.
+  const [u] = await sql`update user_security set pin_failed_count = pin_failed_count + 1,
+      pin_locked_until = case when pin_failed_count + 1 >= ${cfg.max} then now() + ${cfg.mins + ' minutes'}::interval else null end
+    where user_id = ${userId} and (pin_locked_until is null or pin_locked_until <= now()) returning pin_failed_count`;
+  if (!u) throw new HttpError(423, 'pin_locked');
+  if (u.pin_failed_count <= cfg.max && await verifyPin(s.pin_hash, pin)) { await sql`update user_security set pin_failed_count = 0, pin_locked_until = null where user_id = ${userId}`; return; }
   throw new HttpError(u.pin_failed_count >= cfg.max ? 423 : 403, u.pin_failed_count >= cfg.max ? 'pin_locked' : 'pin_invalid');
 }

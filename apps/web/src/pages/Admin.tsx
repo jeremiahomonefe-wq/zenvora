@@ -35,14 +35,14 @@ export default function AdminApp() {
 
 const NAVICON: Record<string, string> = { dashboard: 'home', notifications: 'bell', kyc: 'shield', 'customers-all': 'user', 'customers-verified': 'check', 'customers-pending': 'clock', 'customers-nodebit': 'lock',
   'tx-all': 'list', 'tx-deposit': 'down', 'tx-withdrawal': 'up', 'tx-buy': 'plus', 'tx-sell': 'swap', 'tx-review': 'clock', 'tx-analytics': 'trade', 'crypto-overview': 'globe', 'crypto-users': 'user', 'tx-crypto': 'swap', 'crypto-pnl': 'trade', assets: 'wallet',
-  'org-ledger': 'bank', 'ledger-audit': 'shield', pnl: 'trade', fees: 'gear', recon: 'check', services: 'gear', 'api-logs': 'doc', campaigns: 'send', support: 'help', closures: 'x', team: 'user', audit: 'doc', settings: 'gear' };
+  treasury: 'wallet', fraud: 'lock', 'org-ledger': 'bank', 'ledger-audit': 'shield', pnl: 'trade', fees: 'gear', recon: 'check', services: 'gear', 'api-logs': 'doc', campaigns: 'send', support: 'help', closures: 'x', team: 'user', audit: 'doc', settings: 'gear' };
 const MENU: [string, [string, string][]][] = [
   ['', [['dashboard', 'Dashboard'], ['notifications', 'Notifications']]],
   ['Customers', [['customers-all', 'All customers'], ['customers-verified', 'Verified'], ['customers-pending', 'Pending'], ['customers-nodebit', 'No debit'], ['kyc', 'Pending KYC']]],
   ['Transactions', [['tx-all', 'All transactions'], ['tx-deposit', 'Deposits'], ['tx-withdrawal', 'Withdrawals'], ['tx-buy', 'Buys'], ['tx-sell', 'Sells'], ['tx-review', 'Needs review'], ['tx-analytics', 'Analytics']]],
   ['Crypto', [['crypto-overview', 'Overview'], ['crypto-users', 'Crypto users'], ['tx-crypto', 'Crypto transactions'], ['crypto-pnl', 'Crypto profit & loss'], ['assets', 'Coins']]],
-  ['Finance', [['org-ledger', 'Organization ledger'], ['ledger-audit', 'Ledger audit'], ['pnl', 'Profit & loss'], ['fees', 'Fee configuration'], ['recon', 'Reconciliation']]],
-  ['Operations', [['services', 'Service control'], ['api-logs', 'API logs'], ['campaigns', 'Campaigns'], ['support', 'Support'], ['closures', 'Closures']]],
+  ['Finance', [['org-ledger', 'Organization ledger'], ['ledger-audit', 'Ledger audit'], ['pnl', 'Profit & loss'], ['treasury', 'Treasury'], ['fees', 'Fee and limits'], ['recon', 'Reconciliation']]],
+  ['Operations', [['fraud', 'Fraud review'], ['services', 'Service control'], ['api-logs', 'API logs'], ['campaigns', 'Campaigns'], ['support', 'Support'], ['closures', 'Closures']]],
   ['Administration', [['team', 'Team'], ['audit', 'Audit'], ['settings', 'Settings']]],
 ];
 function Dashboard({ token, role, signOut }: { token: string; role: string; signOut: () => void }) {

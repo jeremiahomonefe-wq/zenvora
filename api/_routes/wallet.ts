@@ -8,7 +8,7 @@ import { checkOtp, issueOtp } from '../_lib/otp.js';
 import { decryptField, encryptField, hmac } from '../_lib/secrets.js';
 import { namesMatch } from '../_lib/names.js';
 import { bank as anchorApi } from '../_lib/providers.js';
-import { accountState, openAccount } from '../_lib/deposits.js';
+import { createReserved, getReserved } from '../_lib/deposits.js';
 import { createWithdrawal, syncTransaction, type Tx } from '../_lib/payments.js';
 import { log } from '../_lib/log.js';
 import { flushOutbox } from '../_lib/notify.js';
@@ -24,7 +24,7 @@ async function me(userId: string) {
 }
 const dto = (r: any) => ({ reference: r.reference, type: r.type, status: r.status, asset: r.asset ?? 'NGN', amountKobo: String(r.amount), feeKobo: String(r.fee ?? '0'),
   createdAt: r.ts ?? r.created_at, completedAt: r.completed_at ?? null, ...(r.bank ? { bank: r.bank, last4: r.last4 } : {}),
-  ...(r.meta?.crypto ? { coin: r.meta.crypto, recvAsset: r.meta.recv_asset, recvAmount: r.meta.recv_amount } : {}), ...(r.meta?.direction ? { direction: r.meta.direction } : {}) });
+  ...(r.meta?.crypto ? { coin: r.meta.crypto, recvAsset: r.meta.recv_asset, recvAmount: r.meta.recv_amount } : {}), ...(r.meta?.biller ? { biller: r.meta.biller, product: r.meta.product, customer: r.meta.customer, ...(r.meta.token ? { token: r.meta.token } : {}) } : {}), ...(r.meta?.counterparty ? { counterparty: r.meta.counterparty, note: r.meta.note } : {}), ...(r.meta?.direction ? { direction: r.meta.direction } : {}) });
 let bankCache: { at: number; list: { name: string; code: string }[] } | undefined;
 const banks = async () => { if (!bankCache || Date.now() - bankCache.at > 3600_000) bankCache = { at: Date.now(), list: await anchorApi().listBanks() }; return bankCache.list; };
 
@@ -67,14 +67,10 @@ export const walletRoutes: Route[] = [
     return { ...dto(t), timeline: events.map((e) => ({ status: e.status, at: e.created_at })) };
   } },
 
-  { method: 'GET', path: '/api/virtual-account', auth: true, async handle(c) { return accountState(c.userId!); } },
-  { method: 'POST', path: '/api/virtual-account', auth: true, secure: true, async handle(c) {
-    const b = parse(z.object({
-      phone: z.string().trim().regex(/^0\d{10}$/), dob: z.string().regex(/^(19|20)\d\d-\d\d-\d\d$/), gender: z.enum(['Male', 'Female']),
-      address: z.string().trim().min(5).max(120), city: z.string().trim().min(2).max(60), state: z.string().trim().min(2).max(40), postalCode: z.string().trim().regex(/^\d{6}$/),
-    }), c.body);
+  { method: 'GET', path: '/api/virtual-account', auth: true, async handle(c) { return { account: await getReserved(c.userId!) }; } },
+  { method: 'POST', path: '/api/virtual-account', auth: true, async handle(c) {
     await limit(`va:${c.userId}`, 5, 3600);
-    return openAccount(c.userId!, b);
+    return { account: await createReserved(c.userId!) };
   } },
 
   { method: 'GET', path: '/api/banks', auth: true, async handle() { return { banks: await banks() }; } },

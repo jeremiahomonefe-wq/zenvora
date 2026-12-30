@@ -18,6 +18,7 @@ export async function flushOutbox(max = 3) {
   const sql = db();
   // best effort, and never allowed to block email
   await pushPending().catch((e) => log('warn', 'push_sweep_failed', { e: String((e as Error).message) }));
+  await import('./sweep.js').then((m) => m.periodicChecks()).catch((e) => log('warn', 'sweep_skipped', { e: String((e as Error).message) }));
   await alertTeam().catch((e) => log('warn', 'team_alert_failed', { e: String((e as Error).message) }));
   const claimed = await sql`update email_outbox set attempts = attempts + 1 where id in
     (select id from email_outbox where status = 'pending' and attempts < 5 order by created_at limit ${max} for update skip locked) returning id, notification_id, attempts`;

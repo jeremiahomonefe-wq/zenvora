@@ -11,5 +11,4 @@ async function check(name, path, show) {
   } catch (e) { console.log(`FAIL ${name}: ${e.message}`); }
 }
 await check('API key and bank list', '/api/v1/banks', (j) => `${j.data.length} banks`);
-await check('FBO account (use its id as ANCHOR_SOURCE_ACCOUNT_ID)', '/api/v1/accounts?accountType=FBO', (j) => (j.data.length ? j.data.map((a) => a.id).join(', ') : 'none found: ask Anchor to set up sub-accounts'));
-await check('customers', '/api/v1/customers', (j) => `${j.data?.length ?? 0} returned`);
+await check('accounts (use your funded payout account id as ANCHOR_SOURCE_ACCOUNT_ID)', '/api/v1/accounts', (j) => (j.data?.length ? j.data.map((a) => `${a.id} ${a.type}`).join(', ') : 'none found'));

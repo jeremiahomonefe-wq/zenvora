@@ -34,6 +34,12 @@ export function breet(cfg: { appId: string; secret: string; env: string; base?: 
       if (!(d.NGNAmount > 0) || !(d.cryptoAmount > 0)) throw new Error('breet_rate');
       return { nairaPerCoin: d.NGNAmount / d.cryptoAmount as number };
     },
+    async recentTrades(): Promise<any[]> { const d: any = await must('GET', '/trades/transactions'); return Array.isArray(d) ? d : (d.docs ?? d.data ?? []); },
+    async balances(): Promise<{ usd: number; ngn: number }> {
+      const d: any = await must('GET', '/users/fetch-integration');
+      const of = (c: string) => Number(d.fiatWallets?.find((w: any) => w.currency === c)?.balance ?? 0);
+      return { usd: of('usd'), ngn: of('ngn') };
+    },
     async getTrade(id: string) { return must('GET', `/trades/transactions/${enc(id)}`); },
     async withdraw(i: { token: string; network?: string; amount: string; to: string; reference: string; pin: string }): Promise<{ outcome: State | 'rejected' | 'unknown'; detail?: string }> {
       try {

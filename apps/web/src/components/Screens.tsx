@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Icon, Logo } from './Icon';
+import { Modal } from './ui';
+import { ForgotPin } from '../pages/Pay';
 import { errorText, get, logout, secure } from '../lib/api';
 
 export const Splash = () => (
@@ -21,14 +23,14 @@ export const Art = () => (
 /** Shown when a saved session is reopened and the person has a PIN. */
 export function PinLock({ onOpen }: { onOpen: () => void }) {
   const me = useQuery({ queryKey: ['me'], queryFn: () => get<{ email: string; username: string | null; pinSet: boolean }>('/api/me') });
-  const [pin, setPin] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [pin, setPin] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [forgot, setForgot] = useState(false);
   useEffect(() => { if (me.data && !me.data.pinSet) onOpen(); }, [me.data]);
   const submit = async (value: string) => {
     setBusy(true); setErr('');
     try { await secure('POST', '/api/security/pin/verify', { pin: value }, true); onOpen(); }
     catch (e) { setErr(errorText(e)); setPin(''); } finally { setBusy(false); }
   };
-  const press = (k: string) => { if (!busy) setPin((p) => (k === '<' ? p.slice(0, -1) : (p + k).slice(0, 6))); };
+  const press = (k: string) => { if (!busy && !forgot) setPin((p) => (k === '<' ? p.slice(0, -1) : (p + k).slice(0, 6))); };
   useEffect(() => { const f = (e: KeyboardEvent) => { if (/^\d$/.test(e.key)) press(e.key); if (e.key === 'Backspace') press('<'); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [busy]);
   if (!me.data?.pinSet) return me.isError ? <div className="grid min-h-screen place-items-center bg-black p-6 text-center text-white"><div><p>{errorText(me.error)}</p><button className="mt-4 font-bold underline" onClick={() => me.refetch()}>Try again</button></div></div> : <Splash />;
   const key = 'grid h-20 w-20 place-items-center rounded-full border border-white/20 bg-white/10 text-3xl font-bold active:scale-95';
@@ -38,6 +40,8 @@ export function PinLock({ onOpen }: { onOpen: () => void }) {
       <h1 className="mt-6 text-3xl font-extrabold">{me.data.username ?? 'Welcome back'},</h1>
       <p className="mt-1 text-white/70">Enter your PIN to open Zenvora. Not you? <button className="font-bold text-white" onClick={() => logout()}>Log out</button></p>
       <div role="status" aria-label={`${pin.length} digits entered`} className="mt-6 flex w-fit gap-4 rounded-2xl border border-white/30 bg-white/10 px-7 py-5">{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={`h-4 w-4 rounded-full ${i < pin.length ? 'bg-white' : 'bg-white/30'}`} />)}</div>
+      <button className="mt-3 w-fit text-sm font-bold underline" onClick={() => setForgot(true)}>Forgot PIN?</button>
+      {forgot && <Modal title="Reset your PIN" onClose={() => setForgot(false)}><ForgotPin onDone={() => { setForgot(false); setPin(''); setErr('PIN reset. Enter your new PIN.'); }} /></Modal>}
       <p role="alert" className="mt-3 min-h-5 text-sm text-red-300">{err}</p>
       <div className="mt-auto grid grid-cols-3 justify-items-center gap-4">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => <button key={k} className={key} onClick={() => press(k)}>{k}</button>)}

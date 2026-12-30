@@ -4,6 +4,7 @@ import { env } from './env.js';
 import { HttpError } from './http.js';
 import { log } from './log.js';
 import { br } from './providers.js';
+import { assertOutflow } from './fraud.js';
 import { DECIMALS, formatUnits, parseUnits } from './money.js';
 import { CATALOG, CHAINS, NETWORK } from './chains.js';
 import type { BreetAsset } from './breet.js';
@@ -79,6 +80,9 @@ export async function createCryptoWithdrawal(userId: string, i: { asset: string;
   const sql = db();
   await requireVerified(userId);
   const pin = env.BREET_PIN; // fail before reserving money if we are not configured
+  const { nairaPrice } = await import('./trading.js');
+  const value = await nairaPrice(i.asset).catch(() => { throw new HttpError(503, 'price_unavailable'); });
+  await assertOutflow(userId, (i.amount * value) / 10n ** BigInt(DECIMALS[i.asset]), i.idem);
   const reference = `ZV-CW-${randomBytes(10).toString('hex')}`;
   let txId: string;
   try { [{ reserve_crypto_withdrawal: txId }] = await sql`select reserve_crypto_withdrawal(${userId}, ${i.idem}, ${reference}, ${i.asset}, ${i.amount.toString()}, ${i.addressId}, 'breet') as reserve_crypto_withdrawal`; }

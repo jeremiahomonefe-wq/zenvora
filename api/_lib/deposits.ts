@@ -1,92 +1,49 @@
 import { randomBytes } from 'node:crypto';
 import { db } from './db.js';
-import { env } from './env.js';
 import { HttpError } from './http.js';
 import { log } from './log.js';
 import { decryptField } from './secrets.js';
 import { bank } from './providers.js';
-import { ProviderRefusal, type Person } from './anchor.js';
+import { ProviderRefusal } from './anchor.js';
 
-export type Details = Pick<Person, 'phone' | 'address' | 'city' | 'state' | 'postalCode' | 'dob' | 'gender'>;
+export async function getReserved(userId: string) {
+  const [a] = await db()`select account_number, account_name, bank_name from reserved_accounts where user_id = ${userId}`;
+  return a ? { accountNumber: a.account_number as string, accountName: a.account_name as string, bankName: a.bank_name as string } : null;
+}
 
-async function kycFor(userId: string) {
-  const [k] = await db()`select u.email, k.status, k.bvn_enc, k.verified_full_name_enc, k.profile_enc from users u left join kyc_records k on k.user_id = u.id where u.id = ${userId}`;
+// Everything Anchor needs comes from the BVN check: name and BVN. The email is the sign-up email.
+export async function createReserved(userId: string) {
+  const have = await getReserved(userId);
+  if (have) return have;
+  const sql = db();
+  const [k] = await sql`select u.email, k.status, k.bvn_enc, k.verified_full_name_enc, k.profile_enc from users u left join kyc_records k on k.user_id = u.id where u.id = ${userId}`;
   if (k?.status !== 'verified' || !k.bvn_enc) throw new HttpError(403, 'kyc_required');
   const profile = k.profile_enc ? JSON.parse(decryptField(k.profile_enc, `kyc:profile:${userId}`)) : {};
   const parts = decryptField(k.verified_full_name_enc, `kyc:name:${userId}`).split(' ');
-  return { email: k.email as string, bvn: decryptField(k.bvn_enc, `kyc:bvn:${userId}`), profile,
-    firstName: (profile.firstName ?? parts[0]) as string, lastName: (profile.lastName ?? parts[parts.length - 1]) as string, middleName: profile.middleName as string | undefined };
+  await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext(${'va:' + userId}))`; // two taps must not open two accounts
+    if ((await tx`select 1 from reserved_accounts where user_id = ${userId}`).length) return;
+    let a;
+    try {
+      a = await bank().createReservedAccount({ provider: process.env.ANCHOR_RESERVED_PROVIDER?.trim() || 'ninepsb', email: k.email,
+        firstName: profile.firstName ?? parts[0], lastName: profile.lastName ?? parts[parts.length - 1], bvn: decryptField(k.bvn_enc, `kyc:bvn:${userId}`) });
+    } catch (e) {
+      const r = e as ProviderRefusal;
+      log('warn', 'reserved_account_failed', { status: r.status, reason: r.detail ?? r.message });
+      if (r.status >= 400 && r.status < 500 && ![401, 403, 429].includes(r.status)) throw new HttpError(400, 'account_refused');
+      throw new HttpError(503, 'provider_unavailable');
+    }
+    await tx`insert into reserved_accounts (user_id, anchor_id, account_number, account_name, bank_name) values (${userId}, ${a.id}, ${a.number}, ${a.name}, ${a.bank})`;
+  });
+  return (await getReserved(userId))!;
 }
 
-// What the screen needs: the account if it exists, the stage, and BVN details to pre-fill the form.
-export async function accountState(userId: string) {
-  let [a] = await db()`select * from anchor_accounts where user_id = ${userId}`;
-  if (a && !a.account_number) a = await advance(userId, a);
-  if (a?.account_number) return { stage: 'ready', account: { accountNumber: a.account_number, accountName: a.account_name, bankName: a.bank_name } };
-  const k = await kycFor(userId).catch(() => null);
-  const prefill = k ? { phone: k.profile.phone ?? '', dob: k.profile.dob ?? '', gender: k.profile.gender ?? '' } : {};
-  return { stage: !a ? 'details' : a.status === 'rejected' ? 'rejected' : 'pending', account: null, prefill };
-}
-
-// Moves one step forward: approved customer -> sub-account -> account number. Safe to call repeatedly.
-async function advance(userId: string, a: any) {
+// Money arrived. Everything is read back from Anchor; the event only says which pay-in to look at.
+export async function creditPayIn(payInId: string): Promise<string> {
+  const p = await bank().getPayIn(payInId);
+  if (p.status !== 'COMPLETED' || p.currency !== 'NGN' || !Number.isSafeInteger(p.amount) || p.amount <= 0) return 'not_creditable';
   const sql = db();
-  try {
-    if (a.status === 'pending') {
-      a.status = await bank().customerStatus(a.customer_id);
-      if (a.status !== 'pending') await sql`update anchor_accounts set status = ${a.status} where user_id = ${userId}`;
-    }
-    if (a.status !== 'approved') return a;
-    if (!a.sub_account_id) {
-      a.sub_account_id = await bank().createSubAccount(a.customer_id, env.ANCHOR_SOURCE_ACCOUNT_ID);
-      await sql`update anchor_accounts set sub_account_id = ${a.sub_account_id} where user_id = ${userId} and sub_account_id is null`;
-    }
-    const n = await bank().accountNumber(a.sub_account_id);
-    if (n) {
-      const k = await kycFor(userId), name = n.name || `${k.firstName} ${k.lastName}`;
-      await sql`update anchor_accounts set virtual_nuban_id = ${n.nubanId}, account_number = ${n.number}, bank_name = ${n.bank}, account_name = ${name} where user_id = ${userId}`;
-      Object.assign(a, { account_number: n.number, bank_name: n.bank, account_name: name });
-    }
-  } catch (e) { log('warn', 'anchor_advance_failed', { e: (e as ProviderRefusal).detail ?? (e as Error).message }); }
-  return a;
-}
-
-export async function openAccount(userId: string, d: Details) {
-  const sql = db();
-  const k = await kycFor(userId);
-  const [have] = await sql`select * from anchor_accounts where user_id = ${userId}`;
-  try {
-    if (!have) {
-      const person = { ...d, firstName: k.firstName, lastName: k.lastName, middleName: k.middleName, email: k.email, bvn: k.bvn };
-      const id = await bank().createCustomer(person);
-      await sql`insert into anchor_accounts (user_id, customer_id) values (${userId}, ${id}) on conflict (user_id) do nothing`;
-      await bank().verifyCustomer(id, person);
-    } else if (have.status === 'rejected' || have.status === 'pending') {
-      await bank().verifyCustomer(have.customer_id, { bvn: k.bvn, dob: d.dob, gender: d.gender });
-      await sql`update anchor_accounts set status = 'pending' where user_id = ${userId}`;
-    }
-  } catch (e) {
-    if (e instanceof ProviderRefusal && e.status >= 400 && e.status < 500) throw new HttpError(400, 'account_refused', e.detail ? `The bank did not accept these details: ${e.detail}` : undefined);
-    throw new HttpError(503, 'provider_unavailable');
-  }
-  return accountState(userId);
-}
-
-export async function onCustomerEvent(customerId: string, event: string) {
-  const status = event.endsWith('.approved') ? 'approved' : event.endsWith('.rejected') ? 'rejected' : null;
-  if (!status) return 'ignored';
-  const [a] = await db()`update anchor_accounts set status = ${status} where customer_id = ${customerId} returning *`;
-  if (!a) return 'unknown_customer';
-  await advance(a.user_id, a);
-  return 'ok';
-}
-
-// Money arrived in a customer's sub-account. The webhook only says which payment to read.
-export async function creditPayment(paymentId: string): Promise<string> {
-  const p = await bank().getPayment(paymentId);
-  if (p.currency !== 'NGN' || !Number.isSafeInteger(p.amount) || p.amount <= 0) return 'not_creditable';
-  const sql = db();
-  const [acct] = await sql`select a.user_id, u.status from anchor_accounts a join users u on u.id = a.user_id where a.sub_account_id in ${sql(p.ids.length ? p.ids : [''])} or a.virtual_nuban_id in ${sql(p.ids.length ? p.ids : [''])} limit 1`;
+  const [acct] = await sql`select r.user_id, u.status from reserved_accounts r join users u on u.id = r.user_id where r.anchor_id = ${p.reservedAccountId}`;
   if (!acct) return 'unknown_account';
   if (acct.status === 'closed') return 'account_closed';
   const idem = `payin:${p.id}`, reference = `ZV-D-${randomBytes(10).toString('hex')}`;

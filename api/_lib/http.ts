@@ -21,6 +21,7 @@ export function cookie(req: VercelRequest, name: string) {
   return m ? decodeURIComponent(m.slice(name.length + 1)) : undefined;
 }
 
+const safeDecode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 export function matchRoute(routes: Route[], method: string, path: string) {
   for (const r of routes) {
     if (r.method !== method) continue;
@@ -29,7 +30,7 @@ export function matchRoute(routes: Route[], method: string, path: string) {
     const params: Record<string, string> = {};
     let ok = true;
     for (let i = 0; i < a.length; i++) {
-      if (a[i].startsWith(':')) params[a[i].slice(1)] = decodeURIComponent(b[i]);
+      if (a[i].startsWith(':')) params[a[i].slice(1)] = safeDecode(b[i]);
       else if (a[i] !== b[i]) { ok = false; break; }
     }
     if (ok) return { route: r, params };

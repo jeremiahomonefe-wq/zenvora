@@ -7,6 +7,8 @@ export const SERVICES: Record<string, { label: string; paths: string[] }> = {
   deposits: { label: 'New deposit accounts', paths: ['/api/virtual-account'] },
   withdrawals: { label: 'Naira withdrawals', paths: ['/api/withdrawals', '/api/withdrawals/otp'] },
   trading: { label: 'Buy and sell crypto', paths: ['/api/trades', '/api/trades/quote'] },
+  bills: { label: 'Bill payments', paths: ['/api/bills'] },
+  transfers: { label: 'Send to Zenvora users', paths: ['/api/transfers'] },
   crypto_send: { label: 'Send crypto', paths: ['/api/crypto-withdrawals'] },
 };
 

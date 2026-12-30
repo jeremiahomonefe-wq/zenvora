@@ -4,6 +4,8 @@ import { env } from './env.js';
 import { HttpError } from './http.js';
 import { log } from './log.js';
 import { bank } from './providers.js';
+import { assertOutflow } from './fraud.js';
+import { syncBill } from './bills.js';
 import { decryptField } from './secrets.js';
 import { syncCryptoWithdrawal } from './crypto.js';
 
@@ -28,13 +30,15 @@ export async function syncTransaction(tx: Tx) {
       else await sql`select settle_withdrawal(${tx.id}, 'verify')`;
     } else if (v.status === 'failed') await sql`select fail_withdrawal(${tx.id}, 'verify', 'provider_failed')`;
     else await sql`select mark_processing(${tx.id}, 'verify')`;
-  } else if (tx.type === 'crypto_withdrawal') await syncCryptoWithdrawal(tx);
+  } else if (tx.type === 'bill') await syncBill(tx);
+  else if (tx.type === 'crypto_withdrawal') await syncCryptoWithdrawal(tx);
   await sql`update transactions set last_checked_at = now() where id = ${tx.id}`;
 }
 
 export async function createWithdrawal(user: { id: string; email: string; name: string }, i: { amount: bigint; accountId: string; idem: string }) {
   const sql = db();
   const sourceAccountId = env.ANCHOR_SOURCE_ACCOUNT_ID; // fail before reserving money if we are not configured
+  await assertOutflow(user.id, i.amount, i.idem);
   const reference = `zvw${randomBytes(12).toString('hex')}`; // Anchor wants lowercase letters and numbers
   let txId: string;
   try {

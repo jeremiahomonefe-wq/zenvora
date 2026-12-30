@@ -7,9 +7,9 @@ export const insightRoutes: Route[] = [
   { method: 'GET', path: '/api/summary/:month', auth: true, async handle(c) {
     const month = parse(z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/), c.params!.month);
     const rows = await db()`select t.type, coalesce(nullif(n.category, ''), t.type) as category,
-        case when t.type in ('deposit', 'reward') then t.amount when t.type = 'sell' and t.metadata->>'recv_asset' = 'NGN' then (t.metadata->>'recv_amount')::numeric
+        case when t.type in ('deposit', 'reward', 'transfer_in') then t.amount when t.type = 'sell' and t.metadata->>'recv_asset' = 'NGN' then (t.metadata->>'recv_amount')::numeric
              when t.type = 'adjustment' and t.asset = 'NGN' and t.metadata->>'direction' = 'credit' then t.amount else 0 end::text as money_in,
-        case when t.type = 'withdrawal' then t.amount + coalesce(t.fee, 0) when t.type = 'buy' then t.amount
+        case when t.type = 'withdrawal' then t.amount + coalesce(t.fee, 0) when t.type in ('buy', 'bill', 'transfer') then t.amount
              when t.type = 'adjustment' and t.asset = 'NGN' and t.metadata->>'direction' = 'debit' then t.amount else 0 end::text as money_out
       from transactions t left join transaction_notes n on n.reference = t.reference and n.user_id = t.user_id
       where t.user_id = ${c.userId!} and t.status = 'SUCCESSFUL' and to_char(t.created_at at time zone 'Africa/Lagos', 'YYYY-MM') = ${month}`;

@@ -4,7 +4,9 @@ import { db } from './db.js';
 import { env } from './env.js';
 
 // Setup diagnostics. Reports only ok / a short reason, never a value.
-export async function health(res: VercelResponse) {
+export async function health(res: VercelResponse, authorised: boolean) {
+  // Outsiders learn only up or down. Details need the CRON_SECRET.
+  if (!authorised) { try { await db()`select 1`; return res.status(200).json({ status: 'up' }); } catch { return res.status(503).json({ status: 'down' }); } }
   const checks: Record<string, string> = {};
   const run = async (name: string, f: () => unknown) => {
     try { await f(); checks[name] = 'ok'; }
@@ -21,7 +23,7 @@ export async function health(res: VercelResponse) {
   await run('signing_key_pair', () => need(createPublicKey(createPrivateKey(env.SERVER_SIGNING_KEY)).export({ type: 'spki', format: 'der' }).toString('base64url') === process.env.VITE_SERVER_SIGNING_PUBKEY?.trim()));
   for (const k of ['ANCHOR_API_KEY', 'ANCHOR_BASE_URL', 'ANCHOR_SOURCE_ACCOUNT_ID', 'ANCHOR_WEBHOOK_TOKEN', 'BREET_APP_ID', 'BREET_APP_SECRET', 'BREET_ENV', 'BREET_PIN', 'BREET_WEBHOOK_SECRET'] as const) await run(k, () => env[k]);
   await run('database', () => db()`select 1`);
-  await run('migrations', () => db()`select 'rate_limits'::regclass, 'channel_sessions'::regclass, 'users'::regclass, 'auth_otps'::regclass, 'api_logs'::regclass, 'webauthn_credentials'::regclass, 'team_alerts'::regclass, 'transaction_notes'::regclass, 'anchor_accounts'::regclass`);
+  await run('migrations', () => db()`select 'rate_limits'::regclass, 'channel_sessions'::regclass, 'users'::regclass, 'auth_otps'::regclass, 'api_logs'::regclass, 'webauthn_credentials'::regclass, 'team_alerts'::regclass, 'transaction_notes'::regclass, 'reserved_accounts'::regclass, 'fraud_flags'::regclass`);
   await run('password_hashing', async () => (await import('./secrets.js')).hashPassword('health-check'));
   return res.status(Object.values(checks).every((v) => v === 'ok') ? 200 : 503).json(checks);
 }

@@ -6,18 +6,18 @@ import { Icon } from '../components/Icon';
 import { get, errorText } from '../lib/api';
 import { fmt, lagos } from '../lib/format';
 
-export type Tx = { reference: string; type: string; status: string; asset: string; amountKobo: string; createdAt: string; bank?: string; last4?: string; coin?: string; recvAsset?: string; recvAmount?: string; direction?: string };
+export type Tx = { reference: string; type: string; status: string; asset: string; amountKobo: string; createdAt: string; bank?: string; last4?: string; coin?: string; recvAsset?: string; recvAmount?: string; direction?: string; biller?: string; product?: string; customer?: string; token?: string; counterparty?: string; note?: string };
 const CAT: Record<string, string> = { food: 'Food', groceries: 'Groceries', bills: 'Bills', family: 'Family', savings: 'Savings', business: 'Business' };
-const LABEL: Record<string, string> = { deposit: 'Top up', withdrawal: 'Bank withdrawal', buy: 'Bought crypto', sell: 'Sold crypto', crypto_deposit: 'Crypto received', crypto_withdrawal: 'Crypto sent', reward: 'Reward' };
+const LABEL: Record<string, string> = { deposit: 'Top up', withdrawal: 'Bank withdrawal', buy: 'Bought crypto', sell: 'Sold crypto', crypto_deposit: 'Crypto received', crypto_withdrawal: 'Crypto sent', reward: 'Reward', bill: 'Bill payment', transfer: 'Sent to user', transfer_in: 'Received from user' };
 const STATUS: Record<string, string> = { INITIATED: 'Started', PENDING: 'Pending', PROCESSING: 'Processing', UNKNOWN: 'Confirming', SUCCESSFUL: 'Completed', FAILED: 'Failed', CANCELLED: 'Cancelled', EXPIRED: 'Expired', REVERSED: 'Reversed', REQUIRES_REVIEW: 'Under review' };
-const inflow = (t: string) => ['deposit', 'crypto_deposit', 'reward'].includes(t);
+const inflow = (t: string) => ['deposit', 'crypto_deposit', 'reward', 'transfer_in'].includes(t);
 export const TxRow = ({ t, onClick }: { t: Tx; onClick: () => void }) => {
   const up = inflow(t.type) || t.direction === 'credit', trade = t.type === 'buy' || t.type === 'sell';
   const converted = t.type === 'sell' && !!t.recvAsset && t.recvAsset !== 'NGN';
   const tone = t.status === 'SUCCESSFUL' ? 'bg-emerald-500/10 text-emerald-600' : ['FAILED', 'EXPIRED', 'CANCELLED', 'REVERSED'].includes(t.status) ? 'bg-red-500/10 text-red-600' : 'bg-amber-500/10 text-amber-600';
   return (<button onClick={onClick} className="flex w-full items-center gap-3 py-3 text-left">
     <span className={`grid h-12 w-12 flex-none place-items-center rounded-full ${up ? 'bg-emerald-500/10 text-emerald-600' : trade ? 'bg-amber-500/10 text-amber-600' : 'bg-acc/10 text-acc'}`}><Icon n={trade ? 'swap' : up ? 'down' : 'up'} /></span>
-    <span className="min-w-0 flex-1"><b className="block truncate text-sm">{converted ? `Converted ${t.asset} to ${t.recvAsset}` : `${LABEL[t.type] ?? t.type}${t.coin ? ` · ${t.coin}` : t.bank ? ` · ${t.bank}` : ''}`}</b><small className="text-neutral-500">{lagos(t.createdAt)}</small></span>
+    <span className="min-w-0 flex-1"><b className="block truncate text-sm">{converted ? `Converted ${t.asset} to ${t.recvAsset}` : `${LABEL[t.type] ?? t.type}${t.coin ? ` · ${t.coin}` : t.bank ? ` · ${t.bank}` : t.biller ? ` · ${t.biller}` : t.counterparty ? ` · @${t.counterparty}` : ''}`}</b><small className="text-neutral-500">{lagos(t.createdAt)}</small></span>
     <span className="flex-none text-right"><b className={`block ${up ? 'text-emerald-600' : ''} ${t.status === 'FAILED' ? 'line-through opacity-50' : ''}`}>{trade ? '' : up ? '+' : '-'}{fmt(t.amountKobo, t.asset)}</b><span className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${tone}`}>{STATUS[t.status] ?? t.status}</span></span>
   </button>);
 };
@@ -75,8 +75,9 @@ export function Order({ reference, go, fresh }: { reference: string; go: (v: str
       <Card><ul className="flex flex-col gap-3">{t.timeline.map((e, i) => <li key={i} className="flex justify-between"><b>{STATUS[e.status] ?? e.status}</b><span className="text-neutral-500">{lagos(e.at)}</span></li>)}</ul></Card>
       {t.bank && <Note>To {t.bank} ••{t.last4}</Note>}
       {!done && <Note>You can safely close this screen. We’ll update this order when it’s complete.</Note>}
+      {(t.biller || t.counterparty) && <Card className="flex flex-col gap-2 text-sm">{t.biller && <><p><b>{t.biller}</b> · {t.product}</p><p>Number: {t.customer}</p></>}{t.counterparty && <p>{t.type === 'transfer' ? 'To' : 'From'} @{t.counterparty}{t.note ? ` · ${t.note}` : ''}</p>}{t.token && <p className="break-all text-lg font-bold">Token: {t.token}</p>}</Card>}
       <button onClick={() => navigator.clipboard?.writeText(t.reference)} className="card flex items-center justify-between gap-3 text-left text-sm"><span className="break-all text-neutral-500">{t.reference}</span><Icon n="copy" /></button>
-      <Btn tone="acc" onClick={() => shareReceipt(`${LABEL[t.type] ?? t.type} receipt`, [['Amount', fmt(t.amountKobo, t.asset)], ['Fee', fmt(t.feeKobo, t.asset)], ['Status', STATUS[t.status] ?? t.status], ...(t.bank ? [['To', `${t.bank} ••${t.last4}`] as [string, string]] : []), ['Date', lagos(t.createdAt)], ['Reference', t.reference]], t.reference)}><Icon n="send" />Share receipt</Btn>
+      <Btn tone="acc" onClick={() => shareReceipt(`${LABEL[t.type] ?? t.type} receipt`, [['Amount', fmt(t.amountKobo, t.asset)], ['Fee', fmt(t.feeKobo, t.asset)], ['Status', STATUS[t.status] ?? t.status], ...(t.bank ? [['To', `${t.bank} ••${t.last4}`] as [string, string]] : []), ...(t.biller ? [['Provider', t.biller], ['Number', t.customer ?? ''], ...(t.token ? [['Token', t.token]] : [])] as [string, string][] : []), ...(t.counterparty ? [[t.type === 'transfer' ? 'To' : 'From', `@${t.counterparty}`] as [string, string]] : []), ['Date', lagos(t.createdAt)], ['Reference', t.reference]], t.reference)}><Icon n="send" />Share receipt</Btn>
       {t.type === 'withdrawal' && done && <Btn tone="soft" onClick={() => go('withdraw')}>Withdraw again</Btn>}
       {fresh && <Btn tone="soft" onClick={() => go('home')}>Back to home</Btn>}
       <Btn tone="soft" onClick={() => go('history')}>View all activity</Btn>

@@ -65,6 +65,13 @@ export const MESSAGES: Record<string, string> = {
   self_change: 'You cannot change your own role or access. Ask another super admin.',
   passkey_failed: 'We could not sign you in with a passkey. Use your password, or try again.',
   account_refused: 'The bank did not accept these details. Check they match your BVN and try again.',
+  held_for_review: 'For your safety this payment is on hold while our team takes a look. Your money is safe. Contact support if it is urgent.',
+  bills_unavailable: 'Bill payments are unavailable right now. Please try again shortly.',
+  bill_amount_out_of_range: 'That amount is outside the allowed range for this plan.',
+  bill_customer_not_found: 'We could not find that number. Check it and the provider.',
+  recipient_unavailable: 'No verified Zenvora user has that username.',
+  self_transfer: 'You cannot send money to yourself.',
+  trade_too_large: 'That is above the limit for one trade. Try a smaller amount.',
   // other
   invalid_request: 'Some details are missing or incorrect. Check them and try again.',
   invalid_range: 'Check the dates. The start date must come before the end date.',

@@ -15,13 +15,17 @@ test('anchor: a transfer timeout or 5xx is unknown, never a failure', async () =
     assert.equal((await a.disburse(pay)).outcome, 'unknown');
   }
 });
-test('anchor: customer request shape, and a refusal carries the bank’s reason', async () => {
-  let sent: any;
-  const a = anchor({ key: 'k', base: 'https://x', f: (async (_u, o) => { sent = JSON.parse(String(o!.body)); return reply(400, { errors: [{ detail: 'phone mismatch' }] }); }) as typeof fetch });
-  await assert.rejects(a.createCustomer({ firstName: 'Ada', lastName: 'Obi', email: 'a@b.co', phone: '08000000000', address: '1 Road', city: 'Ikeja', state: 'Lagos', postalCode: '100001', dob: '1990-01-01', gender: 'Female', bvn: '22222222222' }),
-    (e: ProviderRefusal) => e.status === 400 && e.detail === 'phone mismatch');
-  assert.equal(sent.data.type, 'IndividualCustomer');
-  assert.equal(sent.data.attributes.identificationLevel2.bvn, '22222222222');
+test('anchor: reserved account request matches the documented shape', async () => {
+  let sent: any, url = '';
+  const a = anchor({ key: 'k', base: 'https://x', f: (async (u, o) => { url = String(u); sent = JSON.parse(String(o!.body)); return reply(200, { data: { id: 'ra', attributes: { accountNumber: '5031000017', accountName: 'Zenvora / Bright', bank: { name: '9 Payment Service Bank' } } } }); }) as typeof fetch });
+  const r = await a.createReservedAccount({ provider: 'ninepsb', firstName: 'Bright', lastName: 'John-Olorunoje', email: 'a@b.co', bvn: '22222222226' });
+  assert.equal(url, 'https://x/pay/reserved-account');
+  assert.deepEqual(sent, { data: { type: 'ReservedAccount', attributes: { provider: 'ninepsb', customer: { individualCustomer: { fullName: { firstName: 'Bright', lastName: 'John-Olorunoje' }, email: 'a@b.co', bvn: '22222222226' } } } } });
+  assert.equal(r.number, '5031000017');
+});
+test('anchor: a refusal carries the bank’s reason', async () => {
+  const a = anchor({ key: 'k', base: 'https://x', f: (async () => reply(400, { errors: [{ detail: 'bad bvn' }] })) as typeof fetch });
+  await assert.rejects(a.createReservedAccount({ provider: 'ninepsb', firstName: 'A', lastName: 'B', email: 'a@b.co', bvn: '1' }), (e: ProviderRefusal) => e.status === 400 && e.detail === 'bad bvn');
 });
 test('webhook secrets and signatures', () => {
   assert.ok(verifyAnchorWebhook('t', '{}', createHmac('sha1', 't').update('{}').digest('base64')));

@@ -22,6 +22,8 @@ export const systemRoutes: Route[] = [
     await sql`delete from api_logs where created_at < now() - interval '14 days'`.catch(() => {});
     const { getPrice } = await import('../_lib/prices.js');
     for (const a of await sql`select code from assets where kind = 'crypto' and enabled`) await getPrice(a.code).catch(() => {});
+    const { periodicChecks } = await import('../_lib/sweep.js');
+    await periodicChecks(true).catch(() => {});
     const reconciled = await reconcileOpen();
     const step = async <T,>(f: () => Promise<T>) => f().catch((e) => ({ error: String((e as Error).message) }));
     const referrals = await step(() => processAllReferrals(50));
@@ -36,5 +38,5 @@ export const systemRoutes: Route[] = [
 // The one built-in daily cron cannot check prices often enough on the free plan.
 systemRoutes.push({ method: 'GET', path: '/api/cron/prices', async handle(c) {
   if (!safeEq(String(c.req.headers.authorization ?? ''), `Bearer ${env.CRON_SECRET}`)) throw new HttpError(401, 'unauthorized');
-  const p = await getPrice('USDT'); await flushOutbox(10); return { ok: true, stale: p.stale };
+  const p = await getPrice('USDT'); const { periodicChecks } = await import('../_lib/sweep.js'); await periodicChecks().catch(() => {}); await flushOutbox(10); return { ok: true, stale: p.stale };
 } });

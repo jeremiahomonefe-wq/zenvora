@@ -5,6 +5,13 @@ const FIN = ['super_admin', 'finance'], SUPER = ['super_admin'];
 
 export const SETTINGS: Def[] = [
   { key: 'trade.fee_bps', label: 'Buy / sell fee', group: 'Fees', unit: 'bps', min: 0, max: 1000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
+  { key: 'trade.max_kobo', label: 'Largest single trade (kobo)', group: 'Fees', unit: 'bps', min: 0, max: 1000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
+  { key: 'trade.daily_limit_kobo', label: 'Daily trade limit per customer (kobo)', group: 'Fees', unit: 'bps', min: 0, max: 10000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
+  { key: 'trade.max_price_move_pct', label: 'Refuse quotes if price jumps more than (%)', group: 'Fees', unit: 'bps', min: 1, max: 100, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
+  { key: 'bill.daily_limit_kobo', label: 'Daily bill payment limit (kobo)', group: 'Fees', unit: 'bps', min: 0, max: 1000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
+  { key: 'transfer.daily_limit_kobo', label: 'Daily limit for transfers to users (kobo)', group: 'Fees', unit: 'bps', min: 0, max: 1000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
+  { key: 'fraud.large_kobo', label: 'Amount treated as large by fraud rules (kobo)', group: 'Fees', unit: 'bps', min: 100000, max: 1000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
+  { key: 'fraud.max_outflows_10m', label: 'Payments in 10 minutes before a hold', group: 'Fees', unit: 'bps', min: 2, max: 100, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
   { key: 'trade.spread_bps', label: 'Price spread on buys and conversions', group: 'Fees', unit: 'bps', min: 0, max: 1000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
   { key: 'withdrawal.fee_kobo', label: 'Naira withdrawal fee', group: 'Fees', unit: 'kobo', min: 0, max: 1_000_000, help: 'Flat fee per bank withdrawal, added on top of the amount.', roles: FIN },
   { key: 'crypto_withdrawal.fee.USDT', label: 'USDT withdrawal fee', group: 'Fees', unit: 'usdt_micro', min: 0, max: 100_000_000, help: 'Flat fee per USDT withdrawal, added on top of the amount.', roles: FIN },

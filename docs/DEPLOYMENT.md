@@ -59,12 +59,19 @@ Application logs are structured JSON with a request id on every line (Vercel, Lo
 Deploy the previous Vercel build. Database migrations are additive; do not edit applied migrations, add a new numbered one.
 
 ## Providers: Anchor (Naira) and Breet (crypto)
-- Run migrations up to `0014`. Variables: see `.env.example`. Remove KORAPAY_*, BITNOB_* and QUIDAX_*.
+- Run migrations up to `0017`. Variables: see `.env.example`. Remove KORAPAY_*, BITNOB_* and QUIDAX_*.
 - Test your Anchor key: `node scripts/check-anchor.mjs`.
-- Anchor webhook: `https://YOUR-DOMAIN/api/webhooks/anchor` (customer.identification.*, payment.settled, nip.inbound.completed, nip.transfer.*).
+- Anchor webhook: `https://YOUR-DOMAIN/api/webhooks/anchor` (payin.received, nip.transfer.*).
 - Breet webhook: `https://YOUR-DOMAIN/api/webhooks/breet`.
-- Anchor sub-accounts work on the LIVE environment only, and Anchor must enable them on your FBO account.
-- Customer flow: BVN and selfie (Dojah) -> bank details form -> Anchor customer -> verification -> sub-account -> account number.
+- Deposits use reserved accounts (`POST /pay/reserved-account`). Anchor offers this only in PRODUCTION, to organisations with a payment programme. Default limit: 1,000 accounts.
+- Customer flow: BVN and selfie (Dojah) -> one tap -> account number. Money lands in the payout/settlement account set on your Anchor dashboard.
 - Crypto: Breet converts deposits into your Breet balance. Customers' coin balances are in this app's ledger, and buy, sell and convert are trades against your company.
   You carry the price risk. Keep your Breet balance above what customers hold. Set fee and spread in Admin, Fee configuration.
-- Payouts leave your FBO account, not the customer's sub-account. Reconcile sub-ledger balances with Anchor.
+- Withdrawals and bills are paid from ANCHOR_SOURCE_ACCOUNT_ID. Make sure deposits settle there, or keep it funded.
+
+## Bills, transfers and controls
+- Anchor must enable bill payments. Add `bills.successful` and `bills.failed` to the Anchor webhook.
+- Bills are paid from ANCHOR_SOURCE_ACCOUNT_ID, so keep it funded.
+- The missed-deposit check runs while the app is in use and once a day. For quiet hours, have a scheduler call `GET /api/cron/prices` every 10 minutes with the header `Authorization: Bearer YOUR_CRON_SECRET`.
+- Limits and fraud thresholds: Admin, Fee and limits. Held accounts: Admin, Fraud review.
+- Sentry (optional): set SENTRY_DSN and VITE_SENTRY_DSN.

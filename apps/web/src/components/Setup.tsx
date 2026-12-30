@@ -1,3 +1,4 @@
+import { ForgotPin } from '../pages/Pay';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon } from './Icon';
@@ -74,8 +75,10 @@ export function UsernameForm({ me }: { me: Me }) {
 }
 
 export function PinForm({ me }: { me: Me }) {
+  const [forgot, setForgot] = useState(false);
   const qc = useQueryClient(); const [password, setPassword] = useState(''); const [pin, setPin] = useState(''); const [cur, setCur] = useState('');
   const m = useMutation({ mutationFn: () => secure('POST', '/api/security/pin', { password, pin, ...(me.pinSet ? { currentPin: cur } : {}) }, true), onSuccess: () => { setPassword(''); setPin(''); setCur(''); qc.invalidateQueries({ queryKey: ['me'] }); } });
+  if (forgot) return <Card className="flex flex-col gap-3"><b>Reset your PIN</b><ForgotPin onDone={() => { setForgot(false); qc.invalidateQueries({ queryKey: ['me'] }); }} /></Card>;
   return (
     <Card className="flex flex-col gap-3"><b>{me.pinSet ? 'Change transaction PIN' : 'Create your transaction PIN'}</b>
       {me.pinSet && <Input label="Current PIN" type="password" inputMode="numeric" autoComplete="off" value={cur} onChange={(e) => setCur(digits(e.target.value, 6))} />}
@@ -83,7 +86,7 @@ export function PinForm({ me }: { me: Me }) {
       <Input label="Account password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {me.pinSet && <Note>Changing your PIN pauses withdrawals for 24 hours.</Note>}
       <Err>{m.isError && errorText(m.error)}</Err>{m.isSuccess && <p role="status" className="text-sm text-acc">PIN saved.</p>}
-      <Btn tone="acc" busy={m.isPending} disabled={password.length < 10 || pin.length < 4 || (me.pinSet && cur.length < 4)} onClick={() => m.mutate()}>{me.pinSet ? 'Change PIN' : 'Create PIN'}</Btn></Card>
+      <Btn tone="acc" busy={m.isPending} disabled={password.length < 10 || pin.length < 4 || (me.pinSet && cur.length < 4)} onClick={() => m.mutate()}>{me.pinSet ? 'Change PIN' : 'Create PIN'}</Btn>{me.pinSet && <button onClick={() => setForgot(true)} className="text-sm font-semibold text-acc">Forgot PIN?</button>}</Card>
   );
 }
 

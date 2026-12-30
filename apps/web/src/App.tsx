@@ -1,3 +1,4 @@
+import { Bills, SendUser } from './pages/Pay';
 import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { session } from './lib/api';
@@ -44,6 +45,8 @@ function Shell() {
         {view === 'home' && <Home go={go} />}
         {view === 'topup' && <TopUp go={go} />}
         {view === 'markets' && <Markets go={go} />}
+        {view === 'bills' && <Bills go={go} />}
+        {view === 'send-user' && <SendUser go={go} />}
         {base === 'coin' && <CoinPage key={view} go={go} code={view.slice(5)} />}
         {view.startsWith('trade:') && <Trade key={view} go={go} start={view.split(':')[1] === 'sell' ? 'sell' : 'buy'} asset={view.split(':')[2]} />}
         {view === 'withdraw' && <Withdraw go={go} />}

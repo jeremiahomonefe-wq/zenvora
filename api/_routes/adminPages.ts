@@ -117,12 +117,25 @@ const PAGES: Record<string, (p: Q) => Promise<Page>> = {
     return { total: m.n, stats: [stat('Logged (24h)', s.n), stat('Server errors', s.server), stat('Rejected requests', s.client), stat('Average ms', s.ms)], note: 'Changes and failed requests are recorded. Successful reads are not. No request bodies are stored. Kept for 14 days.',
       tables: [table('Requests', ['When', 'Method', 'Path', 'Status', 'ms', 'Error', 'Request ID'], rows.map((r) => row([when(r.created_at), r.method, r.path, r.status, r.ms, r.code ?? '—', r.request_id])))] };
   },
+  treasury: async () => {
+    const { treasury } = await import('../_lib/sweep.js');
+    let t; try { t = await treasury(); } catch { throw new HttpError(503, 'provider_unavailable', 'Could not read balances from Breet. Check the BREET_* settings.'); }
+    const short = t.owedKobo > t.haveKobo;
+    return { note: short ? 'WARNING: Breet holds less than customers are owed. Top up Breet.' : 'Breet covers what customers hold at current rates. Prices move, so keep a buffer.',
+      stats: [stat('Customers are owed', money(t.owedKobo, 'NGN')), stat('Breet holds', money(t.haveKobo, 'NGN')), stat(short ? 'Shortfall' : 'Surplus', money(short ? t.owedKobo - t.haveKobo : t.haveKobo - t.owedKobo, 'NGN')), stat('Breet USD', t.usd.toFixed(2))],
+      tables: [table('Coins held by customers', ['Coin', 'Amount', 'Value now'], t.coins.map((c) => row([c.coin, money(c.held, c.coin), money(c.valueKobo, 'NGN')])))] };
+  },
+  fraud: async () => {
+    const rows = await db()`select f.id::text as id, u.email, f.rule, f.detail, f.status, f.created_at from fraud_flags f join users u on u.id = f.user_id order by (f.status = 'open') desc, f.created_at desc limit 100`;
+    return { note: 'While a case is open the customer cannot move money out. Select a case to decide it.',
+      tables: [table('Held for review', ['Email', 'Rule', 'Amount', 'Status', 'When'], rows.map((r) => row([mask(r.email), r.rule.replace(/_/g, ' '), money(r.detail.kobo, 'NGN'), r.status, when(r.created_at)], r.id)), 'fraud')] };
+  },
   notifications: async () => {
-    const [s] = await db()`select (select count(*)::int from transactions where status in ('REQUIRES_REVIEW','UNKNOWN')) as review, (select count(*)::int from webhook_events where status = 'failed') as hooks,
+    const [s] = await db()`select (select count(*)::int from transactions where status in ('REQUIRES_REVIEW','UNKNOWN')) as review, (select count(*)::int from fraud_flags where status = 'open') as fraud, (select count(*)::int from webhook_events where status = 'failed') as hooks,
       (select count(*)::int from support_conversations where status = 'open') as support, (select count(*)::int from account_deletion_requests where status = 'pending') as closures,
       (select count(*)::int from api_logs where status >= 500 and created_at > now() - interval '24 hours') as errors, (select count(*)::int from email_outbox where status = 'failed') as mail,
       (select count(*)::int from users where email_verified_at is null and created_at < now() - interval '1 hour') as stuck`;
-    const list: [number, string, string][] = [[s.review, 'transactions need review', 'tx-review'], [s.hooks, 'payment webhooks failed', 'recon'], [s.errors, 'server errors in the last 24 hours', 'api-logs'], [s.support, 'support messages are unanswered', 'support'], [s.closures, 'account closure requests are waiting', 'closures'], [s.mail, 'emails could not be sent', 'api-logs'], [s.stuck, 'sign-ups never verified their email', 'kyc']];
+    const list: [number, string, string][] = [[s.fraud, 'accounts are held by fraud rules', 'fraud'], [s.review, 'transactions need review', 'tx-review'], [s.hooks, 'payment webhooks failed', 'recon'], [s.errors, 'server errors in the last 24 hours', 'api-logs'], [s.support, 'support messages are unanswered', 'support'], [s.closures, 'account closure requests are waiting', 'closures'], [s.mail, 'emails could not be sent', 'api-logs'], [s.stuck, 'sign-ups never verified their email', 'kyc']];
     const open = list.filter(([n]) => n > 0);
     return { note: open.length ? 'Click an alert to open it.' : 'All clear. Nothing needs your attention.', tables: [table('Alerts', ['Alert'], open.map(([n, label, to]) => row([`${n} ${label}`], to)), 'nav')] };
   },
@@ -159,6 +172,14 @@ export const adminPageRoutes: Route[] = [
     await stepUp(c, b.code);
     await db()`update users set email_verified_at = coalesce(email_verified_at, now()) where id = ${id}`;
     await audit(c, 'user.email_verified_by_admin', id, { note: b.note });
+    return { ok: true };
+  } },
+
+  { method: 'POST', path: '/api/admin/fraud/:id', admin: ['super_admin', 'compliance'], secure: true, async handle(c) {
+    const id = parse(uuid, c.params!.id), b = parse(z.object({ decision: z.enum(['cleared', 'confirmed']), code }), c.body);
+    await stepUp(c, b.code);
+    await db()`update fraud_flags set status = ${b.decision}, decided_at = now(), decided_by = ${c.adminId!} where id = ${id}`;
+    await audit(c, `fraud.${b.decision}`, id);
     return { ok: true };
   } },
 

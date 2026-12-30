@@ -50,53 +50,58 @@ export function anchor(cfg: { key: string; base: string; f?: typeof fetch; timeo
       if (!ok(r) || !a) throw new Error('provider_error');
       return { status: transferState(a.status), amount: a.amount as number, reference: a.reference as string | undefined, raw: r.json.data };
     },
-    // Order matters: customer, then KYC verification, then the sub-account.
-    async createCustomer(i: Person): Promise<string> {
-      const r = await call('POST', '/api/v1/customers', { data: { type: 'IndividualCustomer', attributes: {
-        fullName: { firstName: i.firstName, lastName: i.lastName, ...(i.middleName ? { middleName: i.middleName } : {}) },
-        address: { addressLine_1: i.address, city: i.city, state: i.state, postalCode: i.postalCode, country: 'NG' },
-        email: i.email, phoneNumber: i.phone, identificationLevel2: { dateOfBirth: i.dob, gender: i.gender, bvn: i.bvn } } } });
-      if (!ok(r) || !r.json?.data?.id) throw new ProviderRefusal(r.http, String(r.json?.errors?.[0]?.detail ?? ''));
-      return String(r.json.data.id);
+    // Permanent account number for one customer. Anchor creates the customer in the same request.
+    async createReservedAccount(i: { provider: string; firstName: string; lastName: string; email: string; bvn: string }) {
+      const r = await call('POST', '/pay/reserved-account', { data: { type: 'ReservedAccount', attributes: { provider: i.provider,
+        customer: { individualCustomer: { fullName: { firstName: i.firstName, lastName: i.lastName }, email: i.email, bvn: i.bvn } } } } });
+      const d = r.json?.data;
+      if (!ok(r) || !d?.id || !d?.attributes?.accountNumber) throw new ProviderRefusal(r.http, String(r.json?.errors?.[0]?.detail ?? ''));
+      return { id: String(d.id), number: String(d.attributes.accountNumber), name: String(d.attributes.accountName), bank: String(d.attributes.bank?.name ?? i.provider) };
     },
-    async verifyCustomer(id: string, p: Pick<Person, 'bvn' | 'dob' | 'gender'>) {
-      const r = await call('POST', `/api/v1/customers/${encodeURIComponent(id)}/verification/individual`, { data: { type: 'Verification', attributes: { level: 'TIER_2', level2: { bvn: p.bvn, dateOfBirth: p.dob, gender: p.gender } } } });
-      if (!ok(r)) throw new ProviderRefusal(r.http, String(r.json?.errors?.[0]?.detail ?? ''));
-    },
-    async customerStatus(id: string): Promise<'approved' | 'rejected' | 'pending'> {
-      const r = await call('GET', `/api/v1/customers/${encodeURIComponent(id)}`);
-      const s = String(r.json?.data?.attributes?.verification?.status ?? '').toLowerCase();
-      return ['approved', 'verified'].includes(s) ? 'approved' : s === 'rejected' ? 'rejected' : 'pending';
-    },
-    async createSubAccount(customerId: string, parentId: string): Promise<string> {
-      const r = await call('POST', '/api/v1/sub-accounts', { data: { type: 'SubAccount', attributes: { createVirtualNuban: true },
-        relationships: { customer: { data: { id: customerId, type: 'IndividualCustomer' } }, parentAccount: { data: { id: parentId, type: 'DepositAccount' } } } } }, `sub-${customerId}`);
-      const d = Array.isArray(r.json?.data) ? r.json.data[0] : r.json?.data;
-      if (!ok(r) || !d?.id) throw new ProviderRefusal(r.http, String(r.json?.errors?.[0]?.detail ?? ''));
-      return String(d.id);
-    },
-    async accountNumber(subId: string): Promise<{ nubanId: string; number: string; bank: string; name: string } | null> {
-      const r = await call('GET', `/api/v1/sub-accounts/${encodeURIComponent(subId)}?include=VirtualNuban`);
-      const d = Array.isArray(r.json?.data) ? r.json.data[0] : r.json?.data;
-      const ref = d?.relationships?.virtualNubans?.data?.[0];
-      if (!ref?.id) return null; // not issued yet
-      let n = (r.json.included ?? []).find((x: any) => x.id === ref.id);
-      if (!n?.attributes?.accountNumber) n = (await call('GET', `/api/v1/virtual-nubans/${encodeURIComponent(ref.id)}`)).json?.data;
-      const a = n?.attributes;
-      return a?.accountNumber ? { nubanId: String(ref.id), number: String(a.accountNumber), bank: String(a.bank?.name ?? 'Anchor partner bank'), name: String(a.accountName ?? '') } : null;
-    },
-    // Money received. Read back from Anchor; `ids` are every resource the payment points to.
-    async getPayment(id: string) {
-      const r = await call('GET', `/api/v1/payments/${encodeURIComponent(id)}`);
+    async getPayIn(id: string) {
+      const r = await call('GET', `/pay/payin/${encodeURIComponent(id)}?include=Charge,ReservedAccount`);
       const d = r.json?.data;
       if (!ok(r) || !d?.attributes) throw new Error('provider_error');
-      const ids = Object.values(d.relationships ?? {}).flatMap((x: any) => [x?.data].flat()).map((x: any) => String(x?.id ?? ''));
-      return { id: String(d.id), currency: String(d.attributes.currency ?? 'NGN'), amount: d.attributes.amount as number, ids, raw: r.json };
+      return { id: String(d.id), status: String(d.attributes.status), currency: String(d.attributes.currency), amount: d.attributes.amount as number, reservedAccountId: String(d.relationships?.reservedAccount?.data?.id ?? ''), raw: r.json };
+    },
+    async billers(category: string): Promise<{ id: string; name: string; slug: string }[]> {
+      const r = await call('GET', `/api/v1/bills/billers?category=${encodeURIComponent(category)}`);
+      if (!ok(r) || !Array.isArray(r.json?.data)) throw new Error('provider_error');
+      return r.json.data.map((b: any) => ({ id: String(b.id), name: String(b.attributes.name), slug: String(b.attributes.slug) }));
+    },
+    async billProducts(billerId: string): Promise<{ slug: string; name: string; fixed: boolean; min: number; max: number }[]> {
+      const r = await call('GET', `/api/v1/bills/billers/${encodeURIComponent(billerId)}/products`);
+      if (!ok(r) || !Array.isArray(r.json?.data)) throw new Error('provider_error');
+      return r.json.data.map((p: any) => ({ slug: String(p.attributes.slug), name: String(p.attributes.name), fixed: p.attributes.price?.type === 'Fixed', min: Number(p.attributes.price?.minimumAmount), max: Number(p.attributes.price?.maximumAmount) }));
+    },
+    async billCustomer(productSlug: string, number: string): Promise<string | null> {
+      const r = await call('GET', `/api/v1/bills/customer-validation/${encodeURIComponent(productSlug)}/${encodeURIComponent(number)}`);
+      return ok(r) ? String(r.json?.data?.attributes?.customerName ?? '') || null : null;
+    },
+    async payBill(type: 'Airtime' | 'Data' | 'Electricity' | 'Television', attributes: Record<string, unknown>, sourceAccountId: string): Promise<{ outcome: TransferState | 'rejected' | 'unknown'; billId?: string; token?: string; detail?: string }> {
+      try {
+        const r = await call('POST', '/api/v1/bills', { data: { type, attributes, relationships: { account: { data: { type: 'DepositAccount', id: sourceAccountId } } } } }, String(attributes.reference));
+        const d = r.json?.data;
+        if (ok(r) && d?.id) return { outcome: transferState(d.attributes?.status), billId: String(d.id), token: d.attributes?.detail?.token };
+        if ([400, 402, 404, 422].includes(r.http)) return { outcome: 'rejected', detail: String(r.json?.errors?.[0]?.detail ?? `http_${r.http}`).slice(0, 120) };
+        return { outcome: 'unknown', detail: `http_${r.http}` };
+      } catch { return { outcome: 'unknown', detail: 'network' }; }
+    },
+    // By id when we have it, otherwise by our own reference among recent payments.
+    async findBill(billId: string | undefined, reference: string): Promise<{ state: TransferState; billId: string; amount: number; token?: string } | null> {
+      const r = await call('GET', billId ? `/api/v1/bills/${encodeURIComponent(billId)}` : '/api/v1/bills?page=0&size=100');
+      if (!ok(r)) throw new Error('provider_error');
+      const d = billId ? r.json?.data : (r.json?.data ?? []).find((x: any) => x.attributes?.reference === reference);
+      return d?.id ? { state: transferState(d.attributes.status), billId: String(d.id), amount: Number(d.attributes.amount), token: d.attributes.detail?.token } : null;
+    },
+    async listEvents(page: number): Promise<any[]> {
+      const r = await call('GET', `/api/v1/events?page=${page}&size=100`);
+      if (!ok(r) || !Array.isArray(r.json?.data)) throw new Error('provider_error');
+      return r.json.data;
     },
   };
 }
 
-export type Person = { firstName: string; lastName: string; middleName?: string; email: string; phone: string; address: string; city: string; state: string; postalCode: string; dob: string; gender: 'Male' | 'Female'; bvn: string };
 export class ProviderRefusal extends Error {
   status: number; detail: string;
   constructor(status: number, detail: string) { super('provider_refused'); this.status = status; this.detail = detail.slice(0, 160); }

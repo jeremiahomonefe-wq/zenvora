@@ -18,7 +18,7 @@ export function anchor(cfg: { key: string; base: string; f?: typeof fetch; timeo
   return {
     async listBanks(): Promise<{ name: string; code: string }[]> {
       const r = await call('GET', '/api/v1/banks');
-      if (!ok(r) || !Array.isArray(r.json?.data)) throw new Error('provider_error');
+      if (!ok(r) || !Array.isArray(r.json?.data)) throw new ProviderRefusal(r.http, String(r.json?.errors?.[0]?.detail ?? (ok(r) ? 'unexpected_response' : '')));
       return r.json.data.map((b: any) => ({ name: String(b.attributes.name).trim(), code: String(b.attributes.nipCode) }));
     },
     async resolveAccount(bank: string, account: string): Promise<{ accountName: string } | null> {

@@ -26,7 +26,16 @@ const dto = (r: any) => ({ reference: r.reference, type: r.type, status: r.statu
   createdAt: r.ts ?? r.created_at, completedAt: r.completed_at ?? null, ...(r.bank ? { bank: r.bank, last4: r.last4 } : {}),
   ...(r.meta?.crypto ? { coin: r.meta.crypto, recvAsset: r.meta.recv_asset, recvAmount: r.meta.recv_amount } : {}), ...(r.meta?.biller ? { biller: r.meta.biller, product: r.meta.product, customer: r.meta.customer, ...(r.meta.token ? { token: r.meta.token } : {}) } : {}), ...(r.meta?.counterparty ? { counterparty: r.meta.counterparty, note: r.meta.note } : {}), ...(r.meta?.direction ? { direction: r.meta.direction } : {}) });
 let bankCache: { at: number; list: { name: string; code: string }[] } | undefined;
-const banks = async () => { if (!bankCache || Date.now() - bankCache.at > 3600_000) bankCache = { at: Date.now(), list: await anchorApi().listBanks() }; return bankCache.list; };
+const banks = async () => {
+  if (!bankCache || Date.now() - bankCache.at > 3600_000) {
+    try { bankCache = { at: Date.now(), list: await anchorApi().listBanks() }; }
+    catch (e: any) { // say why in the logs: a missing setting, or what Anchor answered
+      log('error', 'bank_list_failed', { status: e?.status, reason: e?.detail ?? e?.message });
+      throw new HttpError(503, 'banks_unavailable');
+    }
+  }
+  return bankCache.list;
+};
 
 export const walletRoutes: Route[] = [
   { method: 'GET', path: '/api/wallet', auth: true, async handle(c) {

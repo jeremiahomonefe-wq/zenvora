@@ -8,7 +8,12 @@ export function parseKobo(v: unknown): bigint {
 export const toMajor = (k: bigint) => `${k / 100n}.${(k % 100n).toString().padStart(2, '0')}`;
 
 // Asset precision (mirrors the `assets` table). Crypto amounts are bigint counts of the smallest unit too.
-export const DECIMALS: Record<string, number> = { NGN: 2, USDT: 6, USDC: 6, BTC: 8 };
+// Naira and the stablecoins are fixed; every other coin is kept to 8 decimal places.
+const FIXED: Record<string, number> = { NGN: 2, USDT: 6, USDC: 6 };
+export const DECIMALS: Record<string, number> = new Proxy(FIXED, {
+  get: (t, c) => (typeof c !== 'string' ? undefined : t[c] ?? (/^[A-Z0-9]{2,10}$/.test(c) ? 8 : undefined)),
+  has: (t, c) => typeof c === 'string' && /^[A-Z0-9]{2,10}$/.test(c),
+});
 // Decimal string in major units -> smallest units. Extra digits are floored, so we never credit more than quoted.
 export function parseUnits(v: unknown, decimals: number): bigint {
   const m = /^(\d{1,24})(?:\.(\d+))?$/.exec(String(v));

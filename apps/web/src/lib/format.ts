@@ -1,6 +1,6 @@
 // Money in the browser is always a string of minor units. Never a float.
-const DEC: Record<string, number> = { NGN: 2, USDT: 6, USDC: 6, BTC: 8 };
-export const decimals = (asset: string) => DEC[asset] ?? 2;
+const DEC: Record<string, number> = { NGN: 2, USDT: 6, USDC: 6 };
+export const decimals = (asset: string) => DEC[asset] ?? 8;
 const group = (s: string) => s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 export function intToDec(minor: string | bigint | number, scale: number): string {

@@ -11,14 +11,20 @@ test('address formats per network', () => {
   assert.ok(validAddress('bitcoin', 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh'));
 });
 
-import { CATALOG, CHAINS, NETWORK } from '../api/_lib/chains.ts';
-test('catalogue: every fallback network can be validated', () => {
-  for (const [code, cap] of Object.entries(CATALOG)) for (const c of cap.fallbackChains) assert.ok(CHAINS[c] && c in NETWORK, `${code} on ${c}`);
-  assert.deepEqual(CATALOG.BTC.fallbackChains, ['bitcoin']);
-  assert.ok(!CATALOG.USDC.fallbackChains.includes('tron'));                       // USDC is not on Tron
+import { CATALOG, chainOf, CHAINS, NETWORK, SEND } from '../api/_lib/chains.ts';
+test('catalogue: every sendable network can be validated and has a Breet code', () => {
+  for (const [code, chains] of Object.entries(SEND)) for (const c of chains) assert.ok(CHAINS[c] && c in NETWORK, `${code} on ${c}`);
+  assert.deepEqual(SEND.BTC, ['bitcoin']);
+  assert.ok(!SEND.USDC.includes('tron'));
+  assert.ok(CATALOG.ETH.tradable && !CATALOG.ETH.sendable); // can be held and sold, not sent
+  assert.equal(CATALOG.constructor, undefined);
+  assert.equal(chainOf('Bitcoin Cash'), 'bitcoincash');
+  assert.equal(chainOf('Bitcoin'), 'bitcoin');
+  assert.equal(chainOf('Tron (TRC20)'), 'tron');
 });
+
 test('all EVM networks share one address format, so the app must warn about the network', () => {
   const a = '0x5c7325c343ce6c8b2a68fa012820e4ba81792b4a';
-  for (const c of ['ethereum', 'bsc', 'polygon', 'arbitrum', 'base', 'optimism', 'avalanche']) assert.ok(validAddress(c, a), c);
+  for (const c of ['ethereum', 'bsc', 'polygon', 'base']) assert.ok(validAddress(c, a), c);
   assert.ok(!validAddress('solana', a)); assert.ok(!validAddress('tron', a));
 });

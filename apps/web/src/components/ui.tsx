@@ -70,7 +70,7 @@ export const Amount = ({ value, onChange, unit = '₦', label }: { value: string
   </label>
 );
 
-const COIN: Record<string, [string, string]> = { USDT: ['#26a17b', '₮'], USDC: ['#2775ca', '$'], BTC: ['#f7931a', '₿'], NGN: ['#0a6d60', '₦'] };
+const COIN: Record<string, [string, string]> = { USDT: ['#26a17b', '₮'], USDC: ['#2775ca', '$'], BTC: ['#f7931a', '₿'], ETH: ['#627eea', 'Ξ'], BNB: ['#f3ba2f', 'B'], SOL: ['#14c38e', 'S'], TRX: ['#e50914', 'T'], TON: ['#0098ea', 'T'], LTC: ['#345d9d', 'Ł'], DOGE: ['#c2a633', 'Ð'], BCH: ['#8dc351', '₿'], NGN: ['#0a6d60', '₦'] };
 export const Coin = ({ code, size = 'h-12 w-12 text-xl' }: { code: string; size?: string }) => <span aria-hidden className={`grid flex-none place-items-center rounded-full font-bold text-white ${size}`} style={{ background: COIN[code]?.[0] ?? '#555' }}>{COIN[code]?.[1] ?? code[0]}</span>;
 export const Hero = ({ children }: { children: ReactNode }) => <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#0f5e53] via-[#0a2f2a] to-[#050807] p-6 text-white shadow-lift">{children}</div>;
 export const Segmented = ({ value, set, options }: { value: string; set: (v: string) => void; options: [string, string][] }) => (

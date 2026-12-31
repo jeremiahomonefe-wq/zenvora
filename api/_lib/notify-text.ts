@@ -1,7 +1,7 @@
 // Customer-facing wording for notifications and emails, in one place. No imports.
-const DEC: Record<string, number> = { NGN: 2, USDT: 6, USDC: 6, BTC: 8 };
+const DEC: Record<string, number> = { NGN: 2, USDT: 6, USDC: 6 };
 export function money(minor: string, asset: string) {
-  const d = DEC[asset] ?? 2, s = BigInt(minor).toString().padStart(d + 1, '0'), i = s.slice(0, -d).replace(/\B(?=(\d{3})+(?!\d))/g, ','), f = s.slice(-d);
+  const d = DEC[asset] ?? 8, s = BigInt(minor).toString().padStart(d + 1, '0'), i = s.slice(0, -d).replace(/\B(?=(\d{3})+(?!\d))/g, ','), f = s.slice(-d);
   return asset === 'NGN' ? `₦${i}.${f}` : `${i}.${f.replace(/0+$/, '').padEnd(2, '0')} ${asset}`;
 }
 export type Note = { kind: string; data: Record<string, any> };

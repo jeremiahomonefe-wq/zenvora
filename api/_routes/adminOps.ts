@@ -1,3 +1,4 @@
+import { DECIMALS } from '../_lib/money.js';
 import { z } from 'zod';
 import { db } from '../_lib/db.js';
 import { HttpError, RAW, parse, type Route, type Ctx } from '../_lib/http.js';
@@ -7,7 +8,9 @@ import { notify } from '../_lib/notify.js';
 import { revokeAllSessions } from '../_lib/session.js';
 import { csvText } from '../_lib/statement-format.js';
 import { ledgerMovement, runReconciliation } from '../_lib/recon.js';
-import { CATALOG } from '../_lib/chains.js';
+import { CATALOG, isCoinCode, SEND } from '../_lib/chains.js';
+import { br } from '../_lib/providers.js';
+import { nairaPrice } from '../_lib/trading.js';
 
 const ALL = ['super_admin', 'operations', 'finance', 'compliance', 'support', 'auditor'];
 const FIN = ['super_admin', 'finance'], OPS = ['super_admin', 'operations', 'compliance'], SUP = ['super_admin', 'operations', 'support'];
@@ -119,7 +122,7 @@ export const adminOpsRoutes: Route[] = [
   } },
 
   { method: 'POST', path: '/api/admin/adjustments', admin: FIN, secure: true, async handle(c) {
-    const b = parse(z.object({ userId: uuid, asset: z.enum(['NGN', 'USDT', 'USDC', 'BTC']), direction: z.enum(['credit', 'debit']), amount: z.string().regex(/^[1-9]\d{0,17}$/), reason: z.string().trim().min(10).max(300), idempotencyKey: z.string().min(16).max(64), code }), c.body);
+    const b = parse(z.object({ userId: uuid, asset: z.string().regex(/^[A-Z0-9]{2,10}$/), direction: z.enum(['credit', 'debit']), amount: z.string().regex(/^[1-9]\d{0,17}$/), reason: z.string().trim().min(10).max(300), idempotencyKey: z.string().min(16).max(64), code }), c.body);
     await limit(`admin:adjust:${c.adminId}`, 10, 3600); await stepUp(c, b.code);
     let tid: string;
     try { [{ r: tid }] = await db()`select admin_adjust(${c.adminId!}, ${b.userId}, ${b.asset}, ${b.direction}, ${b.amount}, ${b.reason}, ${'adj:' + b.idempotencyKey}) as r`; }
@@ -163,7 +166,7 @@ export const adminOpsRoutes: Route[] = [
   } },
   // The admin copies each provider's own dashboard balance here. Later reports compare provider change with ledger change.
   { method: 'POST', path: '/api/admin/provider-balances', admin: FIN, secure: true, async handle(c) {
-    const b = parse(z.object({ provider: z.enum(['anchor', 'breet']), asset: z.enum(['NGN', 'USDT', 'USDC', 'BTC']), balance: z.string().regex(/^\d{1,18}$/), note: z.string().max(200).optional(), code }), c.body);
+    const b = parse(z.object({ provider: z.enum(['anchor', 'breet']), asset: z.string().regex(/^[A-Z0-9]{2,10}$/), balance: z.string().regex(/^\d{1,18}$/), note: z.string().max(200).optional(), code }), c.body);
     await stepUp(c, b.code);
     const mv = (await ledgerMovement()).find((m) => m.provider === b.provider && m.asset === b.asset)?.net ?? '0';
     await db()`insert into provider_balance_snapshots (provider, asset, balance, ledger_movement, note, entered_by) values (${b.provider}, ${b.asset}, ${b.balance}, ${mv}, ${b.note ?? null}, ${c.adminId!})`;
@@ -178,9 +181,29 @@ export const adminOpsRoutes: Route[] = [
     return { assets: rows.map((r) => ({ code: r.code, name: CATALOG[r.code]?.name ?? r.code, enabled: r.enabled, customerHoldings: r.customer_holdings, tradable: !!CATALOG[r.code]?.tradable, receivable: !!CATALOG[r.code]?.receivable, sendable: !!CATALOG[r.code]?.sendable })),
       note: 'Switch a coin on only after its Breet test checks pass. Switching it off hides it from customers; deposits of a switched-off coin are not credited.' };
   } },
+  // Adds every coin Breet lists, switched OFF. Switching one on is a separate, confirmed step.
+  { method: 'POST', path: '/api/admin/assets/sync', admin: ['super_admin'], async handle(c) {
+    let list;
+    try { list = await br().assets(); } catch { throw new HttpError(503, 'provider_unavailable', 'Could not read the coin list from Breet. Check the BREET_* settings.'); }
+    const codes = [...new Set(list.map((a) => a.symbol))].filter(isCoinCode);
+    let added = 0;
+    for (const code of codes) {
+      added += (await db()`insert into assets (code, kind, decimals, enabled) values (${code}, 'crypto', ${DECIMALS[code]}, false) on conflict (code) do nothing returning code`).length;
+      if (!(code in SEND)) continue;
+      const [have] = await db()`select 1 from system_settings where key = ${'crypto_withdrawal.min.' + code}`;
+      if (have) continue;
+      let price: bigint;
+      try { price = await nairaPrice(code); } catch { continue; } // no price, no sending until the next load
+      const usdt = await nairaPrice('USDT'), unit = 10n ** BigInt(DECIMALS[code]);
+      const worth = (usd: bigint) => ((usd * usdt * unit) / price).toString(); // that many dollars, in this coin
+      for (const [k, v] of [['min', worth(11n)], ['fee', '0'], ['daily_limit', worth(2000n)]]) await db()`insert into system_settings (key, value) values (${`crypto_withdrawal.${k}.${code}`}, ${Number(v)}) on conflict (key) do nothing`;
+    }
+    await audit(c, 'asset.synced', 'breet', { added });
+    return { added, listed: codes.length };
+  } },
   { method: 'POST', path: '/api/admin/assets/:code/enabled', admin: ['super_admin'], secure: true, async handle(c) {
     const b = parse(z.object({ enabled: z.boolean(), code }), c.body);
-    const asset = parse(z.string().regex(/^[A-Z]{2,6}$/), c.params!.code);
+    const asset = parse(z.string().regex(/^[A-Z0-9]{2,10}$/), c.params!.code);
     if (!CATALOG[asset]) throw new HttpError(404, 'not_found');
     await stepUp(c, b.code);
     await db()`select set_asset_enabled(${asset}, ${b.enabled})`;

@@ -12,7 +12,9 @@ export async function nairaPrice(coin: string): Promise<bigint> { // kobo per wh
   const asset = (await breetAssets()).find((a) => a.symbol === coin);
   if (!asset) throw new Error('asset_not_offered');
   const { nairaPerCoin } = await br().rate(asset.id, 100);
-  return BigInt(Math.round(nairaPerCoin * 100));
+  const kobo = BigInt(Math.round(nairaPerCoin * 100));
+  if (kobo < 1000n) throw new Error('price_too_small'); // under NGN 10 a coin, rounding would misprice trades
+  return kobo;
 }
 
 const unit = (asset: string) => 10n ** BigInt(DECIMALS[asset]);

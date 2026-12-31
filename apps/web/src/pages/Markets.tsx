@@ -33,8 +33,6 @@ export default function Markets({ go }: { go: (v: string) => void }) {
   const me = useMe(); const [setup, setSetup] = useState(false);
   const { assets, held, price, worth } = useCrypto(); const [search, setSearch] = useState(''); const [copied, setCopied] = useState('');
   const addrs = useQuery({ queryKey: ['mydeps'], queryFn: () => get<{ addresses: { chain: string; address: string }[] }>('/api/deposit-addresses') });
-  const nets = useQuery({ queryKey: ['allnets', assets.data?.assets.map((a) => a.code)], enabled: !!assets.data, queryFn: async () =>
-    Object.fromEntries(await Promise.all(assets.data!.assets.filter((a) => a.receivable).map(async (a) => [a.code, (await get<{ networks: { id: string }[] }>(`/api/crypto/networks?asset=${a.code}`)).networks.map((n) => n.id)]))) as Record<string, string[]> });
   const addressOf = (c: string) => addrs.data?.addresses.find((a) => a.chain.endsWith('/' + c))?.address;
   const all = assets.data?.assets ?? [];
   const list = all.filter((a) => `${a.code} ${a.name}`.toLowerCase().includes(search.toLowerCase()));

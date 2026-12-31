@@ -6,7 +6,7 @@ import { log } from './log.js';
 import { br } from './providers.js';
 import { assertOutflow } from './fraud.js';
 import { DECIMALS, formatUnits, parseUnits } from './money.js';
-import { CATALOG, CHAINS, NETWORK } from './chains.js';
+import { CATALOG, chainOf, CHAINS, NETWORK, SEND } from './chains.js';
 import type { BreetAsset } from './breet.js';
 import type { Tx } from './payments.js';
 
@@ -17,15 +17,20 @@ export async function breetAssets() {
   if (!cache || Date.now() - cache.at > 3600_000) cache = { at: Date.now(), list: await br().assets() };
   return cache.list;
 }
-// Breet names networks in words and prefixes test assets; match on the chain's name.
-const WORD: Record<string, RegExp> = { bitcoin: /^bitcoin$/i, tron: /tron|trc/i, ethereum: /ethereum|erc/i, bsc: /bsc|bnb|binance/i, solana: /sol/i };
 export async function breetAsset(coin: string, chain: string) {
-  return (await breetAssets()).find((a) => a.symbol === coin && WORD[chain]?.test(a.network));
+  return (await breetAssets()).find((a) => a.symbol === coin && chainOf(a.network) === chain);
 }
 
+// Where a coin can be received: whatever Breet lists for it.
 export async function networksFor(asset: string) {
-  return (CATALOG[asset]?.fallbackChains ?? []).map((id) => ({ id, label: CHAINS[id].label, confirmations: CHAINS[id].confirmations }));
+  if (!CATALOG[asset]) return [];
+  let listed: { id: string; label: string }[] = [];
+  try { listed = (await breetAssets()).filter((a) => a.symbol === asset).map((a) => ({ id: chainOf(a.network), label: CHAINS[chainOf(a.network)]?.label ?? a.network })); }
+  catch { listed = (SEND[asset] ?? []).map((id) => ({ id, label: CHAINS[id].label })); }
+  return [...new Map(listed.map((n) => [n.id, { ...n, confirmations: CHAINS[n.id]?.confirmations ?? 12 }])).values()];
 }
+// Where it can be sent: Breet's documented withdrawal networks only.
+export const sendNetworks = (asset: string) => (SEND[asset] ?? []).map((id) => ({ id, label: CHAINS[id].label, confirmations: CHAINS[id].confirmations }));
 
 export async function requireVerified(userId: string) {
   const [k] = await db()`select 1 from kyc_records where user_id = ${userId} and status = 'verified'`;
@@ -34,7 +39,7 @@ export async function requireVerified(userId: string) {
 
 // One permanent address per customer, coin and network.
 export async function getDepositAddress(userId: string, chain: string, coin: string) {
-  if (!CATALOG[coin]?.fallbackChains.includes(chain)) throw new HttpError(400, 'unsupported_chain');
+  if (!(await networksFor(coin)).some((n) => n.id === chain)) throw new HttpError(400, 'unsupported_chain');
   await requireVerified(userId);
   const [a] = await db()`select enabled from assets where code = ${coin}`;
   if (!a?.enabled) throw new HttpError(503, 'asset_disabled');
@@ -58,11 +63,13 @@ export async function creditTrade(tradeId: string, eventId: string) {
   const asset = (await breetAssets()).find((a) => a.id === String(t.asset));
   if (!asset || !CATALOG[asset.symbol]) return 'unsupported_currency';
   const rows = await db()`select d.address, d.chain, u.status from crypto_deposit_addresses d join users u on u.id = d.user_id where d.address = ${String(t.address)} and d.chain like ${'%/' + asset.symbol}`;
-  const a = rows.find((r) => WORD[r.chain.split('/')[0]]?.test(asset.network));
+  const a = rows.find((r) => r.chain.split('/')[0] === chainOf(asset.network));
   if (!a) return 'unknown_address';
   if (a.status === 'closed') return 'account_closed';
   let amount: bigint;
-  try { amount = parseUnits(String(t.cryptoReceived), DECIMALS[asset.symbol]); } catch { return 'invalid_amount'; }
+  // some coins carry more decimals than we keep: cut the extra dust rather than lose the whole deposit
+  const received = String(t.cryptoReceived).replace(new RegExp(`(\\.\\d{${DECIMALS[asset.symbol]}})\\d+$`), '$1');
+  try { amount = parseUnits(received, DECIMALS[asset.symbol]); } catch { return 'invalid_amount'; }
   const [r] = await db()`select credit_crypto_deposit(${a.address}, ${a.chain}, ${asset.symbol}, ${String(t.txHash ?? t.id)}, ${amount.toString()}, ${String(t.id)}, ${eventId}) as r`;
   return r.r as string;
 }

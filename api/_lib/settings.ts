@@ -1,18 +1,30 @@
 // The catalogue of settings an admin may change from the dashboard. Everything else stays locked.
 // Values are validated here (server side) and again by the database functions that read them.
-export type Def = { key: string; label: string; group: 'Fees' | 'Limits' | 'Security' | 'Rewards'; unit: 'kobo' | 'bps' | 'usdt_micro' | 'usdc_micro' | 'hours' | 'minutes' | 'count' | 'percent'; min: number; max: number; help: string; roles: string[] };
+export type Def = { key: string; label: string; group: 'Fees' | 'Limits' | 'Security' | 'Rewards'; unit: 'kobo' | 'bps' | 'usdt_micro' | 'usdc_micro' | 'coin8' | 'hours' | 'minutes' | 'count' | 'percent'; min: number; max: number; help: string; roles: string[] };
 const FIN = ['super_admin', 'finance'], SUPER = ['super_admin'];
 
 export const SETTINGS: Def[] = [
+  { key: 'crypto_withdrawal.fee.BTC', label: 'BTC withdrawal fee', group: 'Fees', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: FIN },
+  { key: 'crypto_withdrawal.min.BTC', label: 'Minimum BTC withdrawal', group: 'Limits', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: FIN },
+  { key: 'crypto_withdrawal.daily_limit.BTC', label: 'Daily BTC withdrawal limit', group: 'Limits', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: SUPER },
+  { key: 'crypto_withdrawal.fee.LTC', label: 'LTC withdrawal fee', group: 'Fees', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: FIN },
+  { key: 'crypto_withdrawal.min.LTC', label: 'Minimum LTC withdrawal', group: 'Limits', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: FIN },
+  { key: 'crypto_withdrawal.daily_limit.LTC', label: 'Daily LTC withdrawal limit', group: 'Limits', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: SUPER },
+  { key: 'crypto_withdrawal.fee.DOGE', label: 'DOGE withdrawal fee', group: 'Fees', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: FIN },
+  { key: 'crypto_withdrawal.min.DOGE', label: 'Minimum DOGE withdrawal', group: 'Limits', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: FIN },
+  { key: 'crypto_withdrawal.daily_limit.DOGE', label: 'Daily DOGE withdrawal limit', group: 'Limits', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: SUPER },
+  { key: 'crypto_withdrawal.fee.BCH', label: 'BCH withdrawal fee', group: 'Fees', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: FIN },
+  { key: 'crypto_withdrawal.min.BCH', label: 'Minimum BCH withdrawal', group: 'Limits', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: FIN },
+  { key: 'crypto_withdrawal.daily_limit.BCH', label: 'Daily BCH withdrawal limit', group: 'Limits', unit: 'coin8', min: 0, max: 9_000_000_000_000_000, help: 'Set when coins are loaded from Breet.', roles: SUPER },
   { key: 'trade.fee_bps', label: 'Buy / sell fee', group: 'Fees', unit: 'bps', min: 0, max: 1000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
-  { key: 'trade.max_kobo', label: 'Largest single trade (kobo)', group: 'Fees', unit: 'bps', min: 0, max: 1000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
-  { key: 'trade.daily_limit_kobo', label: 'Daily trade limit per customer (kobo)', group: 'Fees', unit: 'bps', min: 0, max: 10000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
-  { key: 'trade.max_price_move_pct', label: 'Refuse quotes if price jumps more than (%)', group: 'Fees', unit: 'bps', min: 1, max: 100, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
-  { key: 'bill.daily_limit_kobo', label: 'Daily bill payment limit (kobo)', group: 'Fees', unit: 'bps', min: 0, max: 1000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
-  { key: 'transfer.daily_limit_kobo', label: 'Daily limit for transfers to users (kobo)', group: 'Fees', unit: 'bps', min: 0, max: 1000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
-  { key: 'fraud.large_kobo', label: 'Amount treated as large by fraud rules (kobo)', group: 'Fees', unit: 'bps', min: 100000, max: 1000000000000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
-  { key: 'fraud.max_outflows_10m', label: 'Payments in 10 minutes before a hold', group: 'Fees', unit: 'bps', min: 2, max: 100, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
-  { key: 'trade.spread_bps', label: 'Price spread on buys and conversions', group: 'Fees', unit: 'bps', min: 0, max: 1000, help: 'Charged on the amount the customer sends. 100 = 1%. Applies to new quotes only.', roles: FIN },
+  { key: 'trade.max_kobo', label: 'Largest single trade', group: 'Limits', unit: 'kobo', min: 0, max: 1000000000000, help: 'Per trade, in Naira value.', roles: FIN },
+  { key: 'trade.daily_limit_kobo', label: 'Daily trade limit per customer', group: 'Limits', unit: 'kobo', min: 0, max: 10000000000000, help: 'Per customer, per Lagos day.', roles: FIN },
+  { key: 'trade.max_price_move_pct', label: 'Price jump that blocks quotes', group: 'Security', unit: 'percent', min: 1, max: 100, help: 'A quote is refused if the price moved more than this since the last check.', roles: FIN },
+  { key: 'bill.daily_limit_kobo', label: 'Daily bill payment limit', group: 'Limits', unit: 'kobo', min: 0, max: 1000000000000, help: 'Per customer, per Lagos day.', roles: FIN },
+  { key: 'transfer.daily_limit_kobo', label: 'Daily limit for transfers to users', group: 'Limits', unit: 'kobo', min: 0, max: 1000000000000, help: 'Per customer, per Lagos day.', roles: FIN },
+  { key: 'fraud.large_kobo', label: 'Amount the fraud rules treat as large', group: 'Security', unit: 'kobo', min: 100000, max: 1000000000000, help: 'Used to hold unusual payments for review.', roles: FIN },
+  { key: 'fraud.max_outflows_10m', label: 'Payments in 10 minutes before a hold', group: 'Security', unit: 'count', min: 2, max: 100, help: 'Across withdrawals, bills, transfers and crypto sends.', roles: FIN },
+  { key: 'trade.spread_bps', label: 'Price spread on buys and conversions', group: 'Fees', unit: 'bps', min: 0, max: 1000, help: '100 = 1%.', roles: FIN },
   { key: 'withdrawal.fee_kobo', label: 'Naira withdrawal fee', group: 'Fees', unit: 'kobo', min: 0, max: 1_000_000, help: 'Flat fee per bank withdrawal, added on top of the amount.', roles: FIN },
   { key: 'crypto_withdrawal.fee.USDT', label: 'USDT withdrawal fee', group: 'Fees', unit: 'usdt_micro', min: 0, max: 100_000_000, help: 'Flat fee per USDT withdrawal, added on top of the amount.', roles: FIN },
   { key: 'crypto_withdrawal.fee.USDC', label: 'USDC withdrawal fee', group: 'Fees', unit: 'usdc_micro', min: 0, max: 100_000_000, help: 'Flat fee per USDC withdrawal, added on top of the amount.', roles: FIN },

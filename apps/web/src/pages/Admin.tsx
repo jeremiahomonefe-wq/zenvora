@@ -6,8 +6,8 @@ import { Campaigns, Report, Services, Team } from './AdminPages';
 import { decToInt, decimals, fmt, intToDec, lagos } from '../lib/format';
 
 type Def = { key: string; label: string; group: string; unit: string; min: number; max: number; help: string; value: number | null; editable: boolean };
-const SCALE: Record<string, number> = { kobo: 2, bps: 2, usdt_micro: 6, usdc_micro: 6 };
-const UNIT: Record<string, string> = { kobo: '₦', bps: '%', usdt_micro: 'USDT', usdc_micro: 'USDC', hours: 'hours', minutes: 'minutes', count: '', percent: '%' };
+const SCALE: Record<string, number> = { kobo: 2, bps: 2, usdt_micro: 6, usdc_micro: 6, coin8: 8 };
+const UNIT: Record<string, string> = { kobo: '₦', bps: '%', usdt_micro: 'USDT', usdc_micro: 'USDC', coin8: 'coins', hours: 'hours', minutes: 'minutes', count: '', percent: '%' };
 const scale = (u: string) => SCALE[u] ?? 0;
 const H = (t: string, json = false) => ({ authorization: `Bearer ${t}`, ...(json ? { 'content-type': 'application/json' } : {}) });
 const adminGet = async <T,>(path: string, token: string): Promise<T> => { const r = await fetch(path, { headers: H(token) }); const j = await r.json(); if (!r.ok) throw failure(r.status, j); return j; };
@@ -188,12 +188,16 @@ function Thread({ token, id, onChange }: { token: string; id: string; onChange: 
       <Btn tone="soft" onClick={() => act('status', { status: 'resolved' })}>Mark resolved</Btn><Btn tone="soft" onClick={() => act('escalate')}>Escalate</Btn><Btn tone="soft" className="col-span-2" onClick={() => act('status', { status: 'closed' })}>Close</Btn></div></Card>);
 }
 
+function SyncCoins({ token, done }: { token: string; done: () => void }) {
+  const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
+  return <div className="flex flex-col gap-1"><Btn tone="soft" busy={busy} onClick={async () => { setBusy(true); setMsg(''); try { const r = await adminPost<{ added: number; listed: number }>('/api/admin/assets/sync', token); setMsg(`Breet lists ${r.listed} coins. ${r.added} new, switched off.`); done(); } catch (x) { setMsg(errorText(x)); } finally { setBusy(false); } }}>Load coins from Breet</Btn>{msg && <Note>{msg}</Note>}</div>;
+}
 function Assets({ token, role }: { token: string; role: string }) {
   const { d, e, reload } = useGet<any>('/api/admin/assets', token); const [sel, setSel] = useState<any>(null);
-  return (<div className="grid gap-4 md:grid-cols-[1.3fr_1fr]"><Card className="flex flex-col gap-3"><b>Coins available to customers</b><Note>{d?.note}</Note><Err>{e}</Err>
+  return (<div className="grid gap-4 md:grid-cols-[1.3fr_1fr]"><Card className="flex flex-col gap-3"><b>Coins available to customers</b><Note>{d?.note}</Note><Err>{e}</Err>{role === 'super_admin' && <SyncCoins token={token} done={reload} />}
     <Table cols={[['Coin', (r) => <span><b>{r.code}</b> <small className="text-neutral-500">{r.name}</small></span>], ['Shown to customers', (r) => <Badge s={r.enabled ? 'active' : 'off'} />], ['Buy/sell', (r) => (r.tradable ? 'yes' : '—')], ['Receive', (r) => (r.receivable ? 'yes' : 'not yet')], ['Send', (r) => (r.sendable ? 'yes' : 'not yet')], ['Customers hold', (r) => money(r.customerHoldings, r.code)]]} rows={d?.assets ?? []} onRow={setSel} /></Card>
     {sel && role === 'super_admin' ? <Card className="flex flex-col gap-3"><b>{sel.code}: {sel.enabled ? 'switch off' : 'switch on'}</b>
-      <Note>{sel.enabled ? 'Customers will no longer see this coin. Their balances stay safe, but deposits of it will not be credited while it is off.' : 'Only switch on after the Quidax sandbox checks for this coin pass and your Quidax balance is funded.'}</Note>
+      <Note>{sel.enabled ? 'Customers will no longer see this coin. Their balances stay safe, but deposits of it will not be credited while it is off.' : 'Only switch on after your Breet sandbox checks for this coin pass and your Quidax balance is funded.'}</Note>
       <Confirm token={token} label={sel.enabled ? 'Switch off' : 'Switch on'} run={async (code) => { await secure('POST', `/api/admin/assets/${sel.code}/enabled`, { enabled: !sel.enabled, code }, false, token); setSel(null); reload(); }} /></Card> : <Card><Note>{role === 'super_admin' ? 'Select a coin.' : 'Only a super admin can switch coins on or off.'}</Note></Card>}</div>);
 }
 

@@ -4,18 +4,17 @@ import { HttpError, parse, type Route } from '../_lib/http.js';
 import { limit } from '../_lib/ratelimit.js';
 import { assertPin } from '../_lib/pin.js';
 import { checkOtp } from '../_lib/otp.js';
-import { createCryptoWithdrawal, getDepositAddress, networksFor } from '../_lib/crypto.js';
-import { CATALOG, CHAINS, validAddress } from '../_lib/chains.js';
+import { createCryptoWithdrawal, getDepositAddress, networksFor, sendNetworks } from '../_lib/crypto.js';
+import { CATALOG, CHAINS, SENDABLE, validAddress } from '../_lib/chains.js';
 
 const pin = z.string().regex(/^\d{4,6}$/);
 const qsv = (c: any, k: string) => new URL(c.req.url!, 'http://x').searchParams.get(k) ?? undefined;
-const SENDABLE = Object.entries(CATALOG).filter(([, v]) => v.sendable).map(([k]) => k) as [string, ...string[]];
 
 export const cryptoRoutes: Route[] = [
   { method: 'GET', path: '/api/crypto/networks', auth: true, async handle(c) {
-    const asset = parse(z.string().regex(/^[A-Z]{2,6}$/).default('USDT'), qsv(c, 'asset'));
+    const asset = parse(z.string().regex(/^[A-Z0-9]{2,10}$/).default('USDT'), qsv(c, 'asset'));
     if (!CATALOG[asset]) throw new HttpError(400, 'unsupported_asset');
-    return { asset, networks: await networksFor(asset) };
+    return { asset, networks: new URL(c.req.url!, 'http://x').searchParams.get('for') === 'send' ? sendNetworks(asset) : await networksFor(asset) };
   } },
 
   { method: 'GET', path: '/api/crypto/deposit-address/:chain', auth: true, async handle(c) {
@@ -33,7 +32,7 @@ export const cryptoRoutes: Route[] = [
     const b = parse(z.object({ asset: z.enum(SENDABLE), chain: z.string().max(16), address: z.string().trim().min(26).max(64), label: z.string().trim().max(40).optional(), pin }), c.body);
     await limit(`caddr:${c.userId}`, 10, 3600);
     await assertPin(c.userId!, b.pin);
-    if (!(await networksFor(b.asset)).some((n) => n.id === b.chain)) throw new HttpError(400, 'unsupported_chain');
+    if (!sendNetworks(b.asset).some((n) => n.id === b.chain)) throw new HttpError(400, 'unsupported_chain');
     if (!validAddress(b.chain, b.address)) throw new HttpError(400, 'invalid_address', `That is not a valid ${CHAINS[b.chain].label} address.`);
     const [{ h }] = await db()`select (value #>> '{}')::int as h from system_settings where key = 'payout.cooling_off_hours'`;
     try {

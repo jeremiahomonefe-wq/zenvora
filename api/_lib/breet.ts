@@ -22,7 +22,7 @@ export function breet(cfg: { appId: string; secret: string; env: string; base?: 
   const enc = encodeURIComponent;
   const state = (s: unknown): State => (s === 'completed' ? 'completed' : s === 'rejected' || s === 'reversed' ? 'failed' : 'pending');
   return {
-    async assets(): Promise<BreetAsset[]> { return (await must('GET', '/trades/assets') as any[]).map((a) => ({ id: String(a.id), symbol: String(a.symbol).toUpperCase(), network: String(a.network) })); },
+    async assets(): Promise<BreetAsset[]> { return (await must('GET', '/trades/assets') as any[]).map((a) => ({ id: String(a.id), symbol: String(a.symbol).toUpperCase().split('_')[0] /* test assets carry a suffix */, network: String(a.network) })); },
     async generateAddress(assetId: string, label: string): Promise<string> {
       const r = await call('POST', `/trades/sell/assets/${enc(assetId)}/generate-address`, { label });
       if (!r.data?.address) throw new Error(`breet_${r.http}: ${r.message.slice(0, 80)}`);

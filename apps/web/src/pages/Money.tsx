@@ -143,7 +143,7 @@ export function Trade({ go, start, asset }: { go: Go; start: 'buy' | 'sell'; ass
   );
 }
 
-const useNetworks = (asset: string) => useQuery({ queryKey: ['nets', asset], queryFn: () => get<{ networks: { id: string; label: string; confirmations: number }[] }>(`/api/crypto/networks?asset=${asset}`) });
+const useNetworks = (asset: string, send = false) => useQuery({ queryKey: ['nets', asset, send], queryFn: () => get<{ networks: { id: string; label: string; confirmations: number }[] }>(`/api/crypto/networks?asset=${asset}${send ? '&for=send' : ''}`) });
 
 export function Receive({ go, asset }: { go: Go; asset: string }) {
   const nets = useNetworks(asset); const [chain, setChain] = useState(''); const [copied, setCopied] = useState(false);
@@ -168,7 +168,7 @@ export function Receive({ go, asset }: { go: Go; asset: string }) {
 }
 
 export function SendCrypto({ go, asset }: { go: Go; asset: string }) {
-  const qc = useQueryClient(); const key = useKey(); const limits = useLimits(); const balance = useBalance(asset); const nets = useNetworks(asset);
+  const qc = useQueryClient(); const key = useKey(); const limits = useLimits(); const balance = useBalance(asset); const nets = useNetworks(asset, true);
   const list = useQuery({ queryKey: ['caddr'], queryFn: () => get<{ addresses: Addr[] }>('/api/crypto-addresses') });
   const [to, setTo] = useState(() => ''); const [chain, setChain] = useState(''); const [label, setLabel] = useState('');
   const [amt, setAmt] = useState(''); const [code, setCode] = useState(''); const [pin, setPin] = useState(''); const [sheet, setSheet] = useState<'' | 'scan' | 'save' | 'confirm'>('');
@@ -197,6 +197,7 @@ export function SendCrypto({ go, asset }: { go: Go; asset: string }) {
       <label className="text-sm text-neutral-500">Amount<span className={`mt-1 ${field}`}><input value={amt} inputMode="decimal" placeholder="0" onChange={(e) => { setAmt(e.target.value.replace(/[^0-9.]/g, '')); key.renew(); }} className="h-20 min-w-0 flex-1 bg-transparent text-3xl font-bold text-ink outline-none dark:text-white" />
         <button type="button" className="rounded-lg bg-acc/15 px-3 py-1.5 text-xs font-bold text-acc" onClick={() => { setAmt(plain(BigInt(balance) - fee, asset)); key.renew(); }}>MAX</button></span></label>
       <Note>Available {fmt(balance, asset)} · Fee {fmt(fee, asset)}</Note>
+      {['BTC', 'LTC', 'DOGE', 'BCH'].includes(asset) && <Note>The network fee comes out of the amount, so slightly less arrives.</Note>}
       <Err>{(short && value > 0n && 'The amount plus the fee is more than your balance.') || (under && `The minimum is ${fmt(min, asset)}.`)}</Err>
       <Btn tone="acc" disabled={!saved?.usable || !value || short || under} onClick={() => { setPin(''); setSheet('confirm'); otp.mutate(); }}>Continue</Btn>
       {!list.isPending && !mine.length && !to && <Empty icon="wallet" title="No saved addresses">Paste an address above to save your first one.</Empty>}

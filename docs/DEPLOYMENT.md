@@ -59,7 +59,7 @@ Application logs are structured JSON with a request id on every line (Vercel, Lo
 Deploy the previous Vercel build. Database migrations are additive; do not edit applied migrations, add a new numbered one.
 
 ## Providers: Anchor (Naira) and Breet (crypto)
-- Run migrations up to `0017`. Variables: see `.env.example`. Remove KORAPAY_*, BITNOB_* and QUIDAX_*.
+- Run migrations up to `0018`. Variables: see `.env.example`. Remove KORAPAY_*, BITNOB_* and QUIDAX_*.
 - Test your Anchor key: `node scripts/check-anchor.mjs`.
 - Anchor webhook: `https://YOUR-DOMAIN/api/webhooks/anchor` (payin.received, nip.transfer.*).
 - Breet webhook: `https://YOUR-DOMAIN/api/webhooks/breet`.
@@ -75,3 +75,7 @@ Deploy the previous Vercel build. Database migrations are additive; do not edit 
 - The missed-deposit check runs while the app is in use and once a day. For quiet hours, have a scheduler call `GET /api/cron/prices` every 10 minutes with the header `Authorization: Bearer YOUR_CRON_SECRET`.
 - Limits and fraud thresholds: Admin, Fee and limits. Held accounts: Admin, Fraud review.
 - Sentry (optional): set SENTRY_DSN and VITE_SENTRY_DSN.
+
+## More coins
+Admin, Coins, Load coins from Breet, then switch coins on one at a time. Sending works for USDT, USDC, BTC, LTC, DOGE and BCH only.
+Coins priced under NGN 10 each are refused. Test each coin with a small deposit before switching it on for customers.

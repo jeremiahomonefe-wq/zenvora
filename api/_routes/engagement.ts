@@ -44,7 +44,7 @@ export const engagementRoutes: Route[] = [
 
   // STATEMENTS ----------------------------------------------------------------------------------
   { method: 'GET', path: '/api/statements', auth: true, async handle(c) {
-    const q = parse(z.object({ asset: z.enum(['NGN', 'USDT', 'USDC', 'BTC']).default('NGN'), from: z.string().date(), to: z.string().date(), format: z.enum(['pdf', 'csv']) }), Object.fromEntries(new URL(c.req.url!, 'http://x').searchParams));
+    const q = parse(z.object({ asset: z.string().regex(/^[A-Z0-9]{2,10}$/).default('NGN'), from: z.string().date(), to: z.string().date(), format: z.enum(['pdf', 'csv']) }), Object.fromEntries(new URL(c.req.url!, 'http://x').searchParams));
     await limit(`stmt:${c.userId}`, 6, 60);
     const s = await buildStatement(c.userId!, q.asset, q.from, q.to);
     const name = `zenvora-statement-${q.asset}-${q.from}_${q.to}.${q.format}`;
@@ -88,7 +88,7 @@ export const engagementRoutes: Route[] = [
     return { alerts: rows };
   } },
   { method: 'POST', path: '/api/price-alerts', auth: true, async handle(c) {
-    const b = parse(z.object({ asset: z.enum(['USDT', 'USDC', 'BTC']), direction: z.enum(['above', 'below']), target: z.string().regex(/^[1-9]\d{0,14}$/) }), c.body);
+    const b = parse(z.object({ asset: z.string().regex(/^[A-Z0-9]{2,10}$/), direction: z.enum(['above', 'below']), target: z.string().regex(/^[1-9]\d{0,14}$/) }), c.body);
     await limit(`alert:${c.userId}`, 20, 3600);
     const sql = db();
     if (!(await sql`select 1 from assets where code = ${b.asset} and enabled`).length) throw new HttpError(503, 'asset_disabled');

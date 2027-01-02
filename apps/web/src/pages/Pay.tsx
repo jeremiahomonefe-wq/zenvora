@@ -27,12 +27,12 @@ export function Bills({ go }: { go: Go }) {
   const [kind, setKind] = useState<Kind>('airtime'); const [biller, setBiller] = useState(''); const [slug, setSlug] = useState('');
   const [number, setNumber] = useState(''); const [phone, setPhone] = useState(''); const [amt, setAmt] = useState(''); const [pin, setPin] = useState(''); const [sheet, setSheet] = useState(false);
   const billers = useQuery({ queryKey: ['billers', kind], queryFn: () => get<{ billers: { id: string; name: string }[] }>(`/api/bills/${kind}`), retry: false });
-  const products = useQuery({ queryKey: ['products', biller], enabled: !!biller, queryFn: () => get<{ products: { slug: string; name: string; fixed: boolean; min: number; max: number }[] }>(`/api/bill-products/${biller}`) });
+  const products = useQuery({ queryKey: ['products', kind, biller], enabled: !!biller, queryFn: () => get<{ products: { slug: string; name: string; fixed: boolean; min: number; max: number }[] }>(`/api/bill-products/${biller}?category=${kind}`) });
   const list = products.data?.products ?? [];
   // airtime has one open-amount product per network; pick it for the person
   const product = list.find((p) => p.slug === slug) ?? (kind === 'airtime' ? list.find((p) => !p.fixed) : list.length === 1 ? list[0] : undefined);
   const needsNumber = kind === 'electricity' || kind === 'television';
-  const who = useQuery({ queryKey: ['billwho', product?.slug, number], enabled: needsNumber && !!product && number.length >= 8, retry: false, queryFn: () => post<{ name: string }>('/api/bills/validate', { product: product!.slug, number }) });
+  const who = useQuery({ queryKey: ['billwho', biller, number], enabled: needsNumber && !!product && number.length >= 8, retry: false, queryFn: () => post<{ name: string }>('/api/bills/validate', { biller, number }) });
   const kobo = product?.fixed ? product.min : Number(decToInt(amt, 2) ?? 0);
   const ready = !!product && /^0\d{10}$/.test(phone) && kobo >= product.min && kobo <= product.max && (!needsNumber || !!who.data);
   const pay = useMutation({ mutationFn: () => secure<{ reference: string }>('POST', '/api/bills', { category: kind, billerId: biller, product: product!.slug, customer: needsNumber ? number : '', phone, amount: kobo, pin, idempotencyKey: key.get() }, true),

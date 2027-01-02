@@ -80,7 +80,7 @@ export const adminOpsRoutes: Route[] = [
 
   // TRANSACTIONS --------------------------------------------------------------------------------
   { method: 'GET', path: '/api/admin/transactions', admin: ALL, async handle(c) {
-    const q = parse(z.object({ q: z.string().regex(/^[A-Za-z0-9-]{3,60}$/).optional(), type: z.string().max(24).optional(), status: z.string().regex(/^[A-Z_]{4,20}$/).optional(), provider: z.enum(['anchor', 'breet', 'zenvora']).optional(),
+    const q = parse(z.object({ q: z.string().regex(/^[A-Za-z0-9-]{3,60}$/).optional(), type: z.string().max(24).optional(), status: z.string().regex(/^[A-Z_]{4,20}$/).optional(), provider: z.enum(['safehaven', 'breet', 'zenvora']).optional(),
       email: z.string().email().optional(), from: z.string().date().optional(), to: z.string().date().optional(), cursor: z.string().max(120).optional(), limit: z.coerce.number().int().min(1).max(50).default(25) }), qs(c));
     const sql = db(), a = after(q.cursor);
     const rows = await sql`select t.id::text as id, t.reference, t.type, t.status, t.asset, t.amount::text as amount, t.fee::text as fee, t.provider, t.provider_ref, t.created_at::text as ts, t.user_id::text as user_id, u.email
@@ -166,7 +166,7 @@ export const adminOpsRoutes: Route[] = [
   } },
   // The admin copies each provider's own dashboard balance here. Later reports compare provider change with ledger change.
   { method: 'POST', path: '/api/admin/provider-balances', admin: FIN, secure: true, async handle(c) {
-    const b = parse(z.object({ provider: z.enum(['anchor', 'breet']), asset: z.string().regex(/^[A-Z0-9]{2,10}$/), balance: z.string().regex(/^\d{1,18}$/), note: z.string().max(200).optional(), code }), c.body);
+    const b = parse(z.object({ provider: z.enum(['safehaven', 'breet']), asset: z.string().regex(/^[A-Z0-9]{2,10}$/), balance: z.string().regex(/^\d{1,18}$/), note: z.string().max(200).optional(), code }), c.body);
     await stepUp(c, b.code);
     const mv = (await ledgerMovement()).find((m) => m.provider === b.provider && m.asset === b.asset)?.net ?? '0';
     await db()`insert into provider_balance_snapshots (provider, asset, balance, ledger_movement, note, entered_by) values (${b.provider}, ${b.asset}, ${b.balance}, ${mv}, ${b.note ?? null}, ${c.adminId!})`;

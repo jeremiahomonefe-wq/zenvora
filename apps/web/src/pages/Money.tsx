@@ -20,12 +20,14 @@ const Chip = ({ on, ...p }: { on?: boolean; children: any; onClick: () => void }
 const CATEGORIES = [['food', 'Food', '🍕'], ['groceries', 'Groceries', '🍎'], ['bills', 'Bills', '💡'], ['family', 'Family', '👪'], ['savings', 'Savings', '🏦'], ['business', 'Business', '💼']] as const;
 
 type Va = { accountNumber: string; accountName: string; bankName: string };
+type VaState = { stage: 'start' | 'code' | 'create' | 'ready'; account: Va | null };
 export function TopUp({ go }: { go: Go }) {
-  const qc = useQueryClient(); const me = useMe(); const [copied, setCopied] = useState(false); const [setup, setSetup] = useState(false);
+  const qc = useQueryClient(); const me = useMe(); const [copied, setCopied] = useState(false); const [setup, setSetup] = useState(false); const [otp, setOtp] = useState('');
   const verified = me.data?.kycStatus === 'verified';
-  const q = useQuery({ queryKey: ['va'], queryFn: () => get<{ account: Va | null }>('/api/virtual-account') });
-  const make = useMutation({ mutationFn: () => post<{ account: Va }>('/api/virtual-account', {}), onSuccess: (r) => qc.setQueryData(['va'], r) });
-  const a = q.data?.account;
+  const q = useQuery({ queryKey: ['va'], queryFn: () => get<VaState>('/api/virtual-account') });
+  const start = useMutation({ mutationFn: () => post<VaState>('/api/virtual-account', {}), onSuccess: (r) => qc.setQueryData(['va'], r) });
+  const confirm = useMutation({ mutationFn: () => post<VaState>('/api/virtual-account/confirm', otp ? { otp } : {}), onSuccess: (r) => qc.setQueryData(['va'], r), onError: () => qc.invalidateQueries({ queryKey: ['va'] }) });
+  const a = q.data?.account, stage = q.data?.stage;
   const copy = () => navigator.clipboard?.writeText(a!.accountNumber).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
   const share = () => (navigator.share ? navigator.share({ text: `${a!.bankName}\n${a!.accountNumber}\n${a!.accountName}` }).catch(() => {}) : copy());
   return (
@@ -36,8 +38,10 @@ export function TopUp({ go }: { go: Go }) {
           <div className="grid grid-cols-2 gap-3"><button onClick={copy} className="h-14 rounded-full bg-acc/15 font-bold text-acc">{copied ? 'Copied' : 'Copy number'}</button><button onClick={share} className="h-14 rounded-full bg-acc font-bold text-white">Share details</button></div></Panel>
         <Note>Money sent to this account is added to your balance automatically. It is yours alone.</Note>
       </> : !verified ? <><Empty icon="shield" title="Verify your identity first">It takes about a minute, then you get your own account number.</Empty><Btn tone="acc" onClick={() => setSetup(true)}>Verify identity</Btn></>
-        : <Panel className="flex flex-col items-center gap-3 !py-8 text-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-acc/15 text-acc"><Icon n="bank" className="h-7 w-7" /></span><b className="text-lg">Get your own account number</b><Note>Transfer to it from any bank to fund your wallet.</Note>
-          <Err>{make.isError && errorText(make.error)}</Err><Btn tone="acc" busy={make.isPending} onClick={() => make.mutate()}>Create my account number</Btn></Panel>}
+        : <Panel className="flex flex-col gap-3 !py-6 text-center"><span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-acc/15 text-acc"><Icon n="bank" className="h-7 w-7" /></span><b className="text-lg">Get your own account number</b>
+          {stage === 'start' && <><Note>The bank will send a code to the phone number on your BVN.</Note><Err>{start.isError && errorText(start.error)}</Err><Btn tone="acc" busy={start.isPending} onClick={() => start.mutate()}>Send me the code</Btn></>}
+          {stage === 'code' && <><Input label="Code sent to your BVN phone" inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(digits(e.target.value, 8))} /><Err>{confirm.isError && errorText(confirm.error)}</Err><Btn tone="acc" busy={confirm.isPending} disabled={otp.length < 4} onClick={() => confirm.mutate()}>Confirm</Btn></>}
+          {stage === 'create' && <><Note>Your number is confirmed. One more step.</Note><Err>{confirm.isError && errorText(confirm.error)}</Err><Btn tone="acc" busy={confirm.isPending} onClick={() => confirm.mutate()}>Create my account number</Btn></>}</Panel>}
       <Item icon="doc" title="Top-up history" sub="See money you have received" onClick={() => go('history')} />
       {setup && <SetupModal onClose={() => setSetup(false)} />}
     </Page>

@@ -73,6 +73,7 @@ export const MESSAGES: Record<string, string> = {
   self_transfer: 'You cannot send money to yourself.',
   trade_too_large: 'That is above the limit for one trade. Try a smaller amount.',
   banks_unavailable: 'We could not load the list of banks. Please try again shortly.',
+  code_expired: 'That code is no longer valid. Please request a new one.',
   // other
   invalid_request: 'Some details are missing or incorrect. Check them and try again.',
   invalid_range: 'Check the dates. The start date must come before the end date.',

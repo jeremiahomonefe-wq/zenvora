@@ -29,6 +29,7 @@ begin
   -- 5. USDC withdrawal uses its own limits and fee
   insert into crypto_addresses (user_id, asset, chain, address, active_from) values (u, 'USDC', 'ethereum', '0xDEST', now() - interval '1 minute') returning id into ca;
   update system_settings set value = '100000' where key = 'crypto_withdrawal.fee.USDC';
+  update system_settings set value = '1000000' where key = 'crypto_withdrawal.min.USDC'; -- this test sends 2 USDC (rolled back)
   tx := reserve_crypto_withdrawal(u, 'as-w1', 'AS-W1', 'USDC', 2000000, ca, 'bitnob');
   select balance into bal from ledger_accounts where owner_user_id = u and kind = 'user_available' and asset = 'USDC';
   if bal <> 2900000 then raise exception 'CHECK 5 FAILED: USDC available % (expected 2900000)', bal; end if;

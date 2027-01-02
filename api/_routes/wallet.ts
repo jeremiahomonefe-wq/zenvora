@@ -7,8 +7,8 @@ import { assertPin } from '../_lib/pin.js';
 import { checkOtp, issueOtp } from '../_lib/otp.js';
 import { decryptField, encryptField, hmac } from '../_lib/secrets.js';
 import { namesMatch } from '../_lib/names.js';
-import { bank as anchorApi } from '../_lib/providers.js';
-import { createReserved, getReserved } from '../_lib/deposits.js';
+import { bank as bankApi } from '../_lib/providers.js';
+import { accountState, confirmAccount, startAccount } from '../_lib/deposits.js';
 import { createWithdrawal, syncTransaction, type Tx } from '../_lib/payments.js';
 import { log } from '../_lib/log.js';
 import { flushOutbox } from '../_lib/notify.js';
@@ -28,8 +28,8 @@ const dto = (r: any) => ({ reference: r.reference, type: r.type, status: r.statu
 let bankCache: { at: number; list: { name: string; code: string }[] } | undefined;
 const banks = async () => {
   if (!bankCache || Date.now() - bankCache.at > 3600_000) {
-    try { bankCache = { at: Date.now(), list: await anchorApi().listBanks() }; }
-    catch (e: any) { // say why in the logs: a missing setting, or what Anchor answered
+    try { bankCache = { at: Date.now(), list: await bankApi().listBanks() }; }
+    catch (e: any) { // say why in the logs: a missing setting, or what Safe Haven answered
       log('error', 'bank_list_failed', { status: e?.status, reason: e?.detail ?? e?.message });
       throw new HttpError(503, 'banks_unavailable');
     }
@@ -76,10 +76,12 @@ export const walletRoutes: Route[] = [
     return { ...dto(t), timeline: events.map((e) => ({ status: e.status, at: e.created_at })) };
   } },
 
-  { method: 'GET', path: '/api/virtual-account', auth: true, async handle(c) { return { account: await getReserved(c.userId!) }; } },
-  { method: 'POST', path: '/api/virtual-account', auth: true, async handle(c) {
-    await limit(`va:${c.userId}`, 5, 3600);
-    return { account: await createReserved(c.userId!) };
+  { method: 'GET', path: '/api/virtual-account', auth: true, async handle(c) { return accountState(c.userId!); } },
+  { method: 'POST', path: '/api/virtual-account', auth: true, async handle(c) { return startAccount(c.userId!); } },
+  { method: 'POST', path: '/api/virtual-account/confirm', auth: true, async handle(c) {
+    const b = parse(z.object({ otp: z.string().regex(/^\d{4,8}$/).optional() }), c.body);
+    await limit(`vaconfirm:${c.userId}`, 10, 900);
+    return confirmAccount(c.userId!, b.otp);
   } },
 
   { method: 'GET', path: '/api/banks', auth: true, async handle() { return { banks: await banks() }; } },
@@ -98,7 +100,7 @@ export const walletRoutes: Route[] = [
     if (k?.status !== 'verified' || !k.verified_full_name_enc) throw new HttpError(403, 'kyc_required', 'Verify your identity before adding a payout account.');
     const bank = (await banks()).find((x) => x.code === b.bank);
     if (!bank) throw new HttpError(400, 'unknown_bank');
-    const resolved = await anchorApi().resolveAccount(b.bank, b.account);
+    const resolved = await bankApi().resolveAccount(b.bank, b.account);
     if (!resolved) throw new HttpError(400, 'account_not_found');
     if (!namesMatch(resolved.accountName, decryptField(k.verified_full_name_enc, `kyc:name:${c.userId}`))) throw new HttpError(403, 'account_name_mismatch', 'The account name must match your verified name.');
     const [{ h }] = await sql`select (value #>> '{}')::int as h from system_settings where key = 'payout.cooling_off_hours'`.then((r) => [{ h: r[0].h }]);

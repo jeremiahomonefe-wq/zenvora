@@ -8,20 +8,20 @@ import { nairaPrice } from './trading.js';
 import { alertMail, sendMail } from './mail.js';
 import { report } from './monitor.js';
 
-const WANTED = /^(payin\.received|nip\.transfer\.|bills\.(successful|failed))/;
 
 export async function sweepMissed() {
-  const out = { anchor: 0, breet: 0, errors: 0 };
+  const out = { bank: 0, breet: 0, errors: 0 };
   const fail = async (e: unknown, where: string) => { out.errors++; log('warn', 'sweep_failed', { where, e: String((e as Error).message) }); await report(e, { where }); };
-  try {
-    for (let page = 0; page < 2; page++) {
-      const events = await bank().listEvents(page);
-      for (const ev of events) if (WANTED.test(String(ev.type)) && ev.id) {
-        try { if ((await applyEvent('anchor', { data: ev }, String(ev.id))) === 'done') out.anchor++; } catch (e) { await fail(e, 'anchor_event'); }
+  try { // money that arrived while a webhook was lost: twenty accounts per run, oldest check first
+    const accounts = await db()`update reserved_accounts set checked_at = now() where user_id in (select user_id from reserved_accounts order by checked_at limit 20) returning provider_id`;
+    for (const a of accounts) {
+      for (const t of await bank().inwardTransfers(a.provider_id)) {
+        const id = String(t.sessionId ?? '');
+        if (!id || (await db()`select 1 from transactions where provider = 'safehaven' and provider_ref = ${id}`).length) continue;
+        try { if ((await applyEvent('safehaven', { eventType: 'account.credit', data: { sessionId: id } }, `sweep:${id}`)) === 'done') out.bank++; } catch (e) { await fail(e, 'bank_transfer'); }
       }
-      if (events.length < 100) break;
     }
-  } catch (e) { await fail(e, 'anchor_events'); }
+  } catch (e) { await fail(e, 'bank_transfers'); }
   try {
     for (const t of await br().recentTrades()) {
       const id = String(t.id ?? t._id ?? '');

@@ -58,20 +58,20 @@ Application logs are structured JSON with a request id on every line (Vercel, Lo
 ## Rollback
 Deploy the previous Vercel build. Database migrations are additive; do not edit applied migrations, add a new numbered one.
 
-## Providers: Anchor (Naira) and Breet (crypto)
-- Run migrations up to `0018`. Variables: see `.env.example`. Remove KORAPAY_*, BITNOB_* and QUIDAX_*.
-- Test your Anchor key: `node scripts/check-anchor.mjs`.
-- Anchor webhook: `https://YOUR-DOMAIN/api/webhooks/anchor` (payin.received, nip.transfer.*).
+## Providers: Safe Haven MFB (Naira) and Breet (crypto)
+- Run migrations up to `0019`. Variables: see `.env.example`. Remove every ANCHOR_* variable.
+- Test your Safe Haven keys: `node scripts/check-safehaven.mjs`.
+- Safe Haven webhook URL: `https://YOUR-DOMAIN/api/webhooks/safehaven?token=YOUR_SAFEHAVEN_WEBHOOK_TOKEN`. Their webhooks are unsigned, so every payment is re-checked with Transfer Status.
 - Breet webhook: `https://YOUR-DOMAIN/api/webhooks/breet`.
-- Deposits use reserved accounts (`POST /pay/reserved-account`). Anchor offers this only in PRODUCTION, to organisations with a payment programme. Default limit: 1,000 accounts.
-- Customer flow: BVN and selfie (Dojah) -> one tap -> account number. Money lands in the payout/settlement account set on your Anchor dashboard.
-- Crypto: Breet converts deposits into your Breet balance. Customers' coin balances are in this app's ledger, and buy, sell and convert are trades against your company.
-  You carry the price risk. Keep your Breet balance above what customers hold. Set fee and spread in Admin, Fee configuration.
-- Withdrawals and bills are paid from ANCHOR_SOURCE_ACCOUNT_ID. Make sure deposits settle there, or keep it funded.
+- Customer flow: BVN and selfie (Dojah) -> Add money -> code sent to BVN phone (charged to you) -> sub-account number. Deposits sweep to your main account.
+- Withdrawals and bills are paid from SAFEHAVEN_ACCOUNT_NUMBER. Keep it funded.
+
+### Confirm in their sandbox before real money
+Sign-in, BVN code, sub-account creation, a deposit and its sweep, name enquiry, a transfer, and one of each bill type (especially electricity token and data/TV plan lists).
 
 ## Bills, transfers and controls
-- Anchor must enable bill payments. Add `bills.successful` and `bills.failed` to the Anchor webhook.
-- Bills are paid from ANCHOR_SOURCE_ACCOUNT_ID, so keep it funded.
+- Bill status is read back from Safe Haven.
+- Bills are paid from SAFEHAVEN_ACCOUNT_NUMBER, so keep it funded.
 - The missed-deposit check runs while the app is in use and once a day. For quiet hours, have a scheduler call `GET /api/cron/prices` every 10 minutes with the header `Authorization: Bearer YOUR_CRON_SECRET`.
 - Limits and fraud thresholds: Admin, Fee and limits. Held accounts: Admin, Fraud review.
 - Sentry (optional): set SENTRY_DSN and VITE_SENTRY_DSN.

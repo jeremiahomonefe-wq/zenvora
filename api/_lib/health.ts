@@ -21,9 +21,10 @@ export async function health(res: VercelResponse, authorised: boolean) {
   await run('MAIL_FROM', () => env.MAIL_FROM);
   await run('SERVER_SIGNING_KEY', () => createPrivateKey(env.SERVER_SIGNING_KEY));
   await run('signing_key_pair', () => need(createPublicKey(createPrivateKey(env.SERVER_SIGNING_KEY)).export({ type: 'spki', format: 'der' }).toString('base64url') === process.env.VITE_SERVER_SIGNING_PUBKEY?.trim()));
-  for (const k of ['ANCHOR_API_KEY', 'ANCHOR_BASE_URL', 'ANCHOR_SOURCE_ACCOUNT_ID', 'ANCHOR_WEBHOOK_TOKEN', 'BREET_APP_ID', 'BREET_APP_SECRET', 'BREET_ENV', 'BREET_PIN', 'BREET_WEBHOOK_SECRET'] as const) await run(k, () => env[k]);
+  for (const k of ['SAFEHAVEN_CLIENT_ID', 'SAFEHAVEN_PRIVATE_KEY', 'SAFEHAVEN_BASE_URL', 'SAFEHAVEN_ACCOUNT_NUMBER', 'SAFEHAVEN_WEBHOOK_TOKEN', 'BREET_APP_ID', 'BREET_APP_SECRET', 'BREET_ENV', 'BREET_PIN', 'BREET_WEBHOOK_SECRET'] as const) await run(k, () => env[k]);
+  await run('safehaven_sign_in', async () => (await import('./providers.js')).bank().listBanks());
   await run('database', () => db()`select 1`);
-  await run('migrations', () => db()`select 'rate_limits'::regclass, 'channel_sessions'::regclass, 'users'::regclass, 'auth_otps'::regclass, 'api_logs'::regclass, 'webauthn_credentials'::regclass, 'team_alerts'::regclass, 'transaction_notes'::regclass, 'reserved_accounts'::regclass, 'fraud_flags'::regclass`);
+  await run('migrations', () => db()`select 'rate_limits'::regclass, 'channel_sessions'::regclass, 'users'::regclass, 'auth_otps'::regclass, 'api_logs'::regclass, 'webauthn_credentials'::regclass, 'team_alerts'::regclass, 'transaction_notes'::regclass, 'reserved_accounts'::regclass, 'identity_checks'::regclass, 'fraud_flags'::regclass`);
   await run('password_hashing', async () => (await import('./secrets.js')).hashPassword('health-check'));
   return res.status(Object.values(checks).every((v) => v === 'ok') ? 200 : 503).json(checks);
 }

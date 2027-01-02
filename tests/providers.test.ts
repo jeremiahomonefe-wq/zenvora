@@ -1,44 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { createHmac } from 'node:crypto';
-import { anchor, verifyAnchorWebhook, ProviderRefusal } from '../api/_lib/anchor.ts';
+import { createVerify, generateKeyPairSync } from 'node:crypto';
+import { clientAssertion, safehaven, toKobo, toNaira } from '../api/_lib/safehaven.ts';
 import { breet, verifyBreetWebhook } from '../api/_lib/breet.ts';
 
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-const pay = { reference: 'r1', kobo: 5000n, reason: 'x', bank: '000014', account: '0123456789', name: 'A', sourceAccountId: 's' };
-const bk = (f: unknown) => breet({ appId: 'a', secret: 's', env: 'sandbox', f: f as typeof fetch });
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+let n = 0;
+// a fresh client id each time, so one test's cached token never leaks into another
+const sh = (handler: (url: string, body: any) => unknown) => safehaven({ clientId: `c${n++}`, privateKey: pem, issuer: 'https://app', base: 'https://x', account: '0111111111',
+  f: (async (u: any, o: any) => (String(u).endsWith('/oauth2/token') ? reply(200, { access_token: 't', ibs_client_id: 'ibs', expires_in: 600 }) : handler(String(u), o?.body && JSON.parse(o.body)))) as typeof fetch });
+const pay = { reference: 'r1', kobo: 150050n, reason: 'x', bank: '000014', account: '0123456789' };
 
-test('anchor: a transfer timeout or 5xx is unknown, never a failure', async () => {
-  for (const second of [() => Promise.reject(new Error('timeout')), () => Promise.resolve(reply(502, {}))]) {
-    let n = 0;
-    const a = anchor({ key: 'k', base: 'https://x', f: (async () => (n++ === 0 ? reply(200, { data: { id: 'cp' } }) : second())) as typeof fetch });
+test('client assertion is a valid RS256 token, even with \\n written out', () => {
+  const jwt = clientAssertion({ clientId: 'abc', privateKey: pem.replace(/\n/g, '\\n'), issuer: 'https://app', base: 'https://x' }, 1000);
+  const [h, b, s] = jwt.split('.');
+  assert.ok(createVerify('RSA-SHA256').update(`${h}.${b}`).verify(publicKey, Buffer.from(s, 'base64url')));
+  assert.deepEqual(JSON.parse(Buffer.from(b, 'base64url').toString()), { iss: 'https://app', sub: 'abc', aud: 'https://x', iat: 970, exp: 1300 });
+});
+test('kobo and naira convert exactly', () => {
+  assert.equal(toNaira(150050n), 1500.5);
+  assert.equal(toKobo(1500.5), 150050);
+  assert.equal(toKobo(0.29), 29);
+  assert.ok(Number.isNaN(toKobo(undefined)));
+});
+test('transfer: sent in naira with our reference; timeout and 5xx are unknown', async () => {
+  let body: any;
+  const ok = sh((u, b) => { if (u.endsWith('name-enquiry')) return reply(200, { data: { sessionId: 's', accountName: 'A' } }); body = b; return reply(202, { statusCode: 202 }); });
+  assert.equal((await ok.disburse(pay)).outcome, 'processing');
+  assert.equal(body.amount, 1500.5); assert.equal(body.paymentReference, 'r1'); assert.equal(body.debitAccountNumber, '0111111111');
+  for (const bad of [() => Promise.reject(new Error('timeout')), () => reply(502, {})]) {
+    const a = sh((u) => (u.endsWith('name-enquiry') ? reply(200, { data: { sessionId: 's' } }) : bad()));
     assert.equal((await a.disburse(pay)).outcome, 'unknown');
   }
 });
-test('anchor: reserved account request matches the documented shape', async () => {
-  let sent: any, url = '';
-  const a = anchor({ key: 'k', base: 'https://x', f: (async (u, o) => { url = String(u); sent = JSON.parse(String(o!.body)); return reply(200, { data: { id: 'ra', attributes: { accountNumber: '5031000017', accountName: 'Zenvora / Bright', bank: { name: '9 Payment Service Bank' } } } }); }) as typeof fetch });
-  const r = await a.createReservedAccount({ provider: 'ninepsb', firstName: 'Bright', lastName: 'John-Olorunoje', email: 'a@b.co', bvn: '22222222226' });
-  assert.equal(url, 'https://x/pay/reserved-account');
-  assert.deepEqual(sent, { data: { type: 'ReservedAccount', attributes: { provider: 'ninepsb', customer: { individualCustomer: { fullName: { firstName: 'Bright', lastName: 'John-Olorunoje' }, email: 'a@b.co', bvn: '22222222226' } } } } });
-  assert.equal(r.number, '5031000017');
+test('transfer: a refusal is believed only if no such transfer exists', async () => {
+  const route = (status: unknown) => sh((u) => (u.endsWith('name-enquiry') ? reply(200, { data: { sessionId: 's' } }) : u.endsWith('/status') ? status : reply(200, { statusCode: 400, message: 'no' })));
+  assert.equal((await route(reply(404, { statusCode: 404 })).disburse(pay)).outcome, 'rejected');
+  assert.equal((await route(reply(200, { data: { status: 'Processing', amount: 1500.5 } })).disburse(pay)).outcome, 'processing');
 });
-test('anchor: a refusal carries the bank’s reason', async () => {
-  const a = anchor({ key: 'k', base: 'https://x', f: (async () => reply(400, { errors: [{ detail: 'bad bvn' }] })) as typeof fetch });
-  await assert.rejects(a.createReservedAccount({ provider: 'ninepsb', firstName: 'A', lastName: 'B', email: 'a@b.co', bvn: '1' }), (e: ProviderRefusal) => e.status === 400 && e.detail === 'bad bvn');
-});
-test('webhook secrets and signatures', () => {
-  assert.ok(verifyAnchorWebhook('t', '{}', createHmac('sha1', 't').update('{}').digest('base64')));
-  assert.ok(!verifyAnchorWebhook('t', '{}', 'nope'));
-  assert.ok(verifyBreetWebhook('abc', 'abc'));
-  assert.ok(!verifyBreetWebhook('abc', 'abd'));
-  assert.ok(!verifyBreetWebhook('', ''));
-});
-test('breet: a refused withdrawal that already exists is not released', async () => {
-  const b = bk(async (u: unknown) => (String(u).includes('/payments/withdrawal/') ? reply(200, { data: { id: '1', status: 'processing' } }) : reply(400, { message: 'duplicate' })));
-  assert.equal((await b.withdraw({ token: 'USDT', network: 'TRC20', amount: '1', to: 'a', reference: 'r', pin: '1234' })).outcome, 'pending');
-});
-test('breet: a withdrawal timeout is unknown', async () => {
-  const b = bk(async () => { throw new Error('timeout'); });
-  assert.equal((await b.withdraw({ token: 'BTC', amount: '1', to: 'a', reference: 'r', pin: '1' })).outcome, 'unknown');
+test('breet: secret check and a refused withdrawal that already exists', async () => {
+  assert.ok(verifyBreetWebhook('abc', 'abc')); assert.ok(!verifyBreetWebhook('abc', 'abd')); assert.ok(!verifyBreetWebhook('', ''));
+  const b = breet({ appId: 'a', secret: 's', env: 'sandbox', f: (async (u: unknown) => (String(u).includes('/payments/withdrawal/') ? reply(200, { data: { id: '1', status: 'processing' } }) : reply(400, {}))) as typeof fetch });
+  assert.equal((await b.withdraw({ token: 'USDT', network: 'TRC20', amount: '1', to: 'a', reference: 'r', pin: '1' })).outcome, 'pending');
 });

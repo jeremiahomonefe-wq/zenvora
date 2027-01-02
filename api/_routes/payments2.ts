@@ -28,11 +28,11 @@ async function findRecipient(name: string) {
 
 export const payment2Routes: Route[] = [
   { method: 'GET', path: '/api/bills/:category', auth: true, async handle(c) { return { billers: await billers(parse(category, c.params!.category)) }; } },
-  { method: 'GET', path: '/api/bill-products/:biller', auth: true, async handle(c) { return { products: await products(parse(id, c.params!.biller)) }; } },
+  { method: 'GET', path: '/api/bill-products/:biller', auth: true, async handle(c) { return { products: await products(parse(category, new URL(c.req.url!, 'http://x').searchParams.get('category')), parse(id, c.params!.biller)) }; } },
   { method: 'POST', path: '/api/bills/validate', auth: true, async handle(c) {
-    const b = parse(z.object({ product: id, number: z.string().regex(/^\d{6,20}$/) }), c.body);
+    const b = parse(z.object({ biller: id, number: z.string().regex(/^\d{6,20}$/) }), c.body);
     await limit(`billcheck:${c.userId}`, 20, 3600);
-    const name = await bank().billCustomer(b.product, b.number);
+    const name = (await bank().verifyEntity(b.biller, b.number))?.name;
     if (!name) throw new HttpError(400, 'bill_customer_not_found');
     return { name };
   } },

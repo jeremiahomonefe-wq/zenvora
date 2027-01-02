@@ -9,7 +9,7 @@ import { hashPassword, verifyPassword, decryptField } from '../_lib/secrets.js';
 import { createSession, ACCESS_TTL } from '../_lib/session.js';
 import { notify } from '../_lib/notify.js';
 import { PUSH_HOST } from '../_lib/alerts.js';
-import { bank as anchorApi } from '../_lib/providers.js';
+import { bank as bankApi } from '../_lib/providers.js';
 import { namesMatch } from '../_lib/names.js';
 
 const password = z.string().min(10).max(128), uuid = z.string().uuid();
@@ -127,7 +127,7 @@ export const extraRoutes: Route[] = [
     await limit(`resolve:${c.userId}`, 10, 3600);
     const [k] = await db()`select status, verified_full_name_enc from kyc_records where user_id = ${c.userId!}`;
     if (k?.status !== 'verified') throw new HttpError(403, 'kyc_required'); // stops anonymous name look-ups
-    const r = await anchorApi().resolveAccount(b.bank, b.account);
+    const r = await bankApi().resolveAccount(b.bank, b.account);
     if (!r) throw new HttpError(400, 'account_not_found');
     return { accountName: r.accountName, matches: namesMatch(r.accountName, decryptField(k.verified_full_name_enc, `kyc:name:${c.userId}`)) };
   } },

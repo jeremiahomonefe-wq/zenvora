@@ -3,34 +3,33 @@ import { db } from './db.js';
 import { log } from './log.js';
 import { syncTransaction, type Tx } from './payments.js';
 import { creditTrade } from './crypto.js';
-import { creditPayIn } from './deposits.js';
+import { creditInward } from './deposits.js';
 
 const tx = async (where: any) => (await db()`select id, reference, type, status, amount::text as amount, created_at::text as created_at from transactions where ${where} limit 1`)[0] as Tx | undefined;
 
 /** Returns 'done', 'seen', or 'ignored'. Throws if it should be retried. */
-export async function applyEvent(provider: 'anchor' | 'breet', p: any, key: string): Promise<'done' | 'seen' | 'ignored'> {
+export async function applyEvent(provider: 'safehaven' | 'breet', p: any, key: string): Promise<'done' | 'seen' | 'ignored'> {
   const sql = db();
-  const e = provider === 'anchor' ? (p.data ?? p) : p;
-  const event = String(provider === 'anchor' ? e.type : p.event);
+  const event = String(provider === 'safehaven' ? (p.eventType ?? p.type) : p.event);
   const [ev] = await sql`insert into webhook_events (provider, event_key, event_type, payload) values (${provider}, ${key}, ${event}, ${sql.json(p)})
     on conflict (provider, event_key) do update set attempts = webhook_events.attempts + 1 returning id, status`;
   if (ev.status === 'processed' || ev.status === 'ignored') return 'seen';
   try {
     let note: string | null = null;
-    if (provider === 'anchor') {
-      const rel = e.relationships ?? {};
-      if (event === 'payin.received' && rel.payIn?.data?.id) {
-        const r = await creditPayIn(String(rel.payIn.data.id));
+    if (provider === 'safehaven') {
+      const d = p.data ?? {};
+      if (event === 'account.credit' || event === 'transfer') {
+        const r = d.sessionId ? await creditInward(String(d.sessionId)) : 'no_session';
         if (!['credited', 'already_credited'].includes(r)) note = r;
-      } else if (event.startsWith('nip.transfer.') && rel.transfer?.data?.id) {
-        const t = await tx(sql`type = 'withdrawal' and metadata->>'transfer_id' = ${String(rel.transfer.data.id)}`);
+      } else if (event === 'outward.transfer' || event === 'transfer.outward' || event === 'account.debit') {
+        const t = await tx(sql`type = 'withdrawal' and reference = ${String(d.paymentReference ?? '')}`);
         if (!t) note = 'unmatched';
-        else if (event === 'nip.transfer.reversed' && t.status === 'SUCCESSFUL') await sql`select flag_review(${t.id}, 'webhook', 'transfer_reversed')`;
+        else if (d.isReversed && t.status === 'SUCCESSFUL') await sql`select flag_review(${t.id}, 'webhook', 'transfer_reversed')`;
         else await syncTransaction(t);
-      } else if (event.startsWith('bills.') && rel.bill?.data?.id) {
-        const t = await tx(sql`type = 'bill' and metadata->>'bill_id' = ${String(rel.bill.data.id)}`);
-        if (t) await syncTransaction(t); else note = 'unmatched';
-      } else note = 'unhandled_event';
+      } else { // bill status callbacks carry our reference
+        const t = await tx(sql`type = 'bill' and reference = ${String(d.externalReference ?? p.externalReference ?? '')}`);
+        if (t) await syncTransaction(t); else note = 'unhandled_event';
+      }
     } else if (event === 'trade.completed') {
       const r = await creditTrade(String(p.id ?? ''), key);
       if (!['credited', 'duplicate', 'not_final'].includes(r)) note = r;

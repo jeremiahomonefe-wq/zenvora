@@ -17,17 +17,19 @@ async function cached<T>(key: string, f: () => Promise<T>): Promise<T> {
   catch { throw new HttpError(503, 'bills_unavailable'); }
 }
 export const billers = (c: Category) => cached(`b:${c}`, () => bank().billers(c));
-export const products = (billerId: string) => cached(`p:${billerId}`, () => bank().billProducts(billerId));
+export const products = (c: Category, billerId: string) => cached(`p:${c}:${billerId}`, () => bank().billProducts(billerId, c));
 
 export async function payBill(userId: string, i: { category: Category; billerId: string; product: string; customer: string; phone: string; amount: number; idem: string }) {
   const sql = db();
-  const sourceAccountId = env.ANCHOR_SOURCE_ACCOUNT_ID;
+  const api = bank(); // fail before reserving money if we are not configured
   const biller = (await billers(i.category)).find((b) => b.id === i.billerId);
-  const product = biller && (await products(biller.id)).find((p) => p.slug === i.product);
+  const product = biller && (await products(i.category, biller.id)).find((p) => p.slug === i.product);
   if (!biller || !product) throw new HttpError(400, 'invalid_request');
   const kobo = product.fixed ? product.min : i.amount; // the price of a fixed plan never comes from the browser
   if (!Number.isSafeInteger(kobo) || kobo < product.min || kobo > product.max) throw new HttpError(400, 'bill_amount_out_of_range');
-  const phone = '234' + i.phone.slice(1);
+  // the meter or card is checked again here: the payment type must come from the provider, never the browser
+  const entity = i.category === 'electricity' || i.category === 'television' ? await api.verifyEntity(biller.id, i.customer) : null;
+  if ((i.category === 'electricity' || i.category === 'television') && !entity) throw new HttpError(400, 'bill_customer_not_found');
   await assertOutflow(userId, BigInt(kobo), i.idem);
   const reference = `zvb${randomBytes(12).toString('hex')}`;
   const meta = { category: i.category, biller: biller.name, product: product.name, customer: i.category === 'airtime' || i.category === 'data' ? i.phone : i.customer };
@@ -40,11 +42,10 @@ export async function payBill(userId: string, i: { category: Category; billerId:
   }
   const [tx] = await sql`select id, reference, status from transactions where id = ${id}`;
   if (tx.reference !== reference) return { reference: tx.reference as string, status: tx.status as string }; // replay: never pay twice
-  const attrs: Record<string, unknown> = { reference, amount: kobo, phoneNumber: phone,
-    ...(i.category === 'airtime' ? { provider: biller.slug } : { productSlug: product.slug }),
-    ...(i.category === 'electricity' ? { meterAccountNumber: i.customer } : i.category === 'television' ? { smartCardNumber: i.customer } : {}) };
-  const out = await bank().payBill(CATEGORIES[i.category], attrs, sourceAccountId);
-  if (out.billId) await sql`update transactions set metadata = metadata || ${sql.json({ bill_id: out.billId, ...(out.token ? { token: out.token } : {}) })} where id = ${tx.id}`;
+  const token = process.env.SAFEHAVEN_WEBHOOK_TOKEN?.trim();
+  const out = await api.payBill({ category: i.category, categoryId: biller.id, product: product.slug, number: i.customer, phone: i.phone, kobo, reference, vendType: entity?.vendType,
+    statusUrl: token ? `${env.APP_ORIGIN}/api/webhooks/safehaven?token=${encodeURIComponent(token)}` : undefined });
+  if (out.id) await sql`update transactions set metadata = metadata || ${sql.json({ bill_id: out.id, ...(out.token ? { token: out.token } : {}) })} where id = ${tx.id}`;
   if (out.outcome === 'success') await sql`select settle_withdrawal(${tx.id}, 'system')`;
   else if (out.outcome === 'processing') await sql`select mark_processing(${tx.id}, 'system')`;
   else if (out.outcome === 'failed' || out.outcome === 'rejected') await sql`select fail_withdrawal(${tx.id}, 'system', ${out.detail ?? 'bill_failed'})`;
@@ -60,7 +61,7 @@ export async function syncBill(t: Tx) {
   const [row] = await sql`select metadata from transactions where id = ${t.id}`;
   const b = await bank().findBill(row.metadata.bill_id, t.reference);
   if (!b) { if (Date.now() - new Date(t.created_at).getTime() > 10 * 60_000) await sql`select flag_review(${t.id}, 'verify', 'provider_not_found')`; return; }
-  await sql`update transactions set metadata = metadata || ${sql.json({ bill_id: b.billId, ...(b.token ? { token: b.token } : {}) })} where id = ${t.id}`;
-  if (b.state === 'success') { if (String(b.amount) !== String(t.amount)) await sql`select flag_review(${t.id}, 'verify', 'amount_mismatch')`; else await sql`select settle_withdrawal(${t.id}, 'verify')`; }
+  await sql`update transactions set metadata = metadata || ${sql.json({ bill_id: b.id, ...(b.token ? { token: b.token } : {}) })} where id = ${t.id}`;
+  if (b.state === 'success') { if (String(b.kobo) !== String(t.amount)) await sql`select flag_review(${t.id}, 'verify', 'amount_mismatch')`; else await sql`select settle_withdrawal(${t.id}, 'verify')`; }
   else if (b.state === 'failed') await sql`select fail_withdrawal(${t.id}, 'verify', 'provider_failed')`;
 }
